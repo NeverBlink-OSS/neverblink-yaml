@@ -20,7 +20,7 @@ private[yaml] final class TreeBuilder(reader: YamlReader, options: YamlOptions) 
 
   private var table: Array[Int] = null
 
-  private var anchors: java.util.HashMap[String, Anchor] = null
+  private var anchors: java.util.TreeMap[String, Anchor] = null
 
   /** The number of nodes read so far, as [[sizeOf]] counts them. An alias counts as all nodes of
     * its anchor.
@@ -227,6 +227,7 @@ private[yaml] final class TreeBuilder(reader: YamlReader, options: YamlOptions) 
         keyCount = frame.keys
         node
       } else new Yaml.Sequence(children, frame.tag, frame.line, frame.column)
+    frame.tag = null
     // Clear the used part, so that the array doesn't keep earlier documents in memory
     java.util.Arrays.fill(values.asInstanceOf[Array[AnyRef]], from, valueCount, null)
     valueCount = from
@@ -244,7 +245,8 @@ private[yaml] final class TreeBuilder(reader: YamlReader, options: YamlOptions) 
     */
   private def newAnchor(): Anchor = {
     if (!options.aliases) fail("Anchors are not allowed here")
-    if (anchors eq null) anchors = new java.util.HashMap[String, Anchor]
+    // On JS, a hash map is slow if the names were chosen to have the same hash
+    if (anchors eq null) anchors = new java.util.TreeMap[String, Anchor]
     val anchor = new Anchor
     anchors.put(reader.anchor, anchor)
     anchor

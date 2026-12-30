@@ -17,6 +17,9 @@ class TestSuiteSpec extends AnyWordSpec, Matchers {
       )
     }.mkString("", "\n", "\n")
 
+  /** Cases with a mapping, for which the suite has the events of a sequence. */
+  private val wrongEvents = Set("Y79Y/006", "Y79Y/007", "Y79Y/008", "Y79Y/009")
+
   "YamlReader" should {
     "have all cases of the suite" in {
       TestSuiteCases.all.size shouldBe 402
@@ -30,7 +33,11 @@ class TestSuiteSpec extends AnyWordSpec, Matchers {
         }
       else
         s"refuse ${test.id}: ${test.name}" in {
-          val (_, error) = Events.untilError(YamlReader(test.yaml))
+          val (events, error) = Events.untilError(YamlReader(test.yaml))
+          // The reader can find an error a few events earlier or later than the suite
+          val suiteEvents = expected(test)
+          if (!wrongEvents(test.id))
+            (events.startsWith(suiteEvents) || suiteEvents.startsWith(events)) shouldBe true
           error.map(e => s"${e.problem} at ${e.line}:${e.column}") shouldBe Some(Errors(test.id))
         }
 
@@ -96,18 +103,18 @@ class TestSuiteSpec extends AnyWordSpec, Matchers {
 private val Errors = Map(
   "236B" -> "Expected ':' after a key at 3:8",
   "2CMS" -> "A key can't be on more than one line at 3:10",
-  "2G84/00" -> "Unexpected text after '|' or '>' at 1:6",
-  "2G84/01" -> "Unexpected text after '|' or '>' at 1:7",
-  "3HFZ" -> "Unexpected text at 3:5",
+  "2G84/00" -> "Expected the end of the line after '|' or '>' at 1:6",
+  "2G84/01" -> "Expected the end of the line after '|' or '>' at 1:7",
+  "3HFZ" -> "Expected the end of the line or a comment at 3:5",
   "4EJS" -> "A tab can't be used as indentation at 3:1",
-  "4H7K" -> "Unexpected text at 2:13",
+  "4H7K" -> "Expected the end of the line or a comment at 2:13",
   "4HVU" -> "Expected an indentation of 0 but found 2 at 4:3",
   "4JVG" -> "A node can't have two anchors at 4:3",
   "55WF" -> "The escape is not known at 2:2",
   "5LLU" -> "An empty line at the start of the text has more spaces than the first line at 4:2",
   "5TRB" -> "A document marker can't be in quotes at 3:1",
   "5U3A" -> "A sequence can't start here at 1:6",
-  "62EZ" -> "Unexpected text at 2:12",
+  "62EZ" -> "Expected the end of the line or a comment at 2:12",
   "6JTT" -> "The collection is not closed at 2:1",
   "6S55" -> "Expected an indentation of 0 but found 1 at 4:2",
   "7LBH" -> "Expected ':' after a key at 3:4",
@@ -125,7 +132,7 @@ private val Errors = Map(
   "BD7L" -> "Expected the end of the document at 3:1",
   "BF9H" -> "Expected an indentation of 0 but found 7 at 4:8",
   "BS4K" -> "Expected the end of the document at 2:1",
-  "C2SP" -> "Unexpected text at 2:2",
+  "C2SP" -> "Expected the end of the line or a comment at 2:2",
   "CML9" -> "Expected ',' or ']' at 3:3",
   "CQ3W" -> "The quote is not closed at 2:6",
   "CTN5" -> "Expected a value before ',' at 2:12",
@@ -144,24 +151,24 @@ private val Errors = Map(
   "GDY7" -> "Expected ':' after a key at 2:9",
   "GT5M" -> "Expected the end of the document at 2:1",
   "H7J7" -> "Expected a value at 2:6",
-  "H7TQ" -> "Unexpected text at 1:11",
+  "H7TQ" -> "Expected the end of the line or a comment at 1:11",
   "HRE5" -> "The escape is not known at 2:17",
   "HU3P" -> "A key can't be on more than one line at 3:5",
   "JKF3" -> "Expected an indentation of at least 3 but found 0 at 2:1",
-  "JY7Z" -> "Unexpected text at 2:17",
+  "JY7Z" -> "Expected the end of the line or a comment at 2:17",
   "KS4U" -> "Expected the end of the document at 5:1",
   "LHL4" -> "Expected a space after the anchor or tag at 2:9",
   "MUS6/00" -> "Expected a version such as 1.2 at 1:7",
   "MUS6/01" -> "A plain value can't start with '%' at 3:1",
   "N4JP" -> "Expected an indentation of 0 but found 1 at 3:2",
   "N782" -> "A document marker can't be in a flow collection at 2:1",
-  "P2EQ" -> "Unexpected text at 2:11",
-  "Q4CL" -> "Unexpected text at 2:17",
+  "P2EQ" -> "Expected the end of the line or a comment at 2:11",
+  "Q4CL" -> "Expected the end of the line or a comment at 2:17",
   "QB6E" -> "Expected an indentation of at least 1 but found 0 at 3:1",
   "QLJ7" -> "The tag handle is not declared at 4:5",
   "RHX7" -> "A plain value can't start with '%' at 3:1",
   "RXY3" -> "A document marker can't be in quotes at 3:1",
-  "S4GJ" -> "Unexpected text after '|' or '>' at 2:11",
+  "S4GJ" -> "Expected the end of the line after '|' or '>' at 2:11",
   "S98Z" -> "An empty line at the start of the text has more spaces than the first line at 4:2",
   "SF5V" -> "There is more than one %YAML directive at 2:2",
   "SR86" -> "An alias can't have an anchor or a tag at 2:10",
@@ -185,7 +192,7 @@ private val Errors = Map(
   "Y79Y/009" -> "A mapping can't start here at 2:6",
   "YJV2" -> "Unexpected '-' at 1:2",
   "ZCZ6" -> "A mapping can't start here at 1:5",
-  "ZL4Z" -> "Unexpected text at 2:7",
+  "ZL4Z" -> "Expected the end of the line or a comment at 2:7",
   "ZVH3" -> "Expected an indentation of 0 but found 1 at 2:2",
   "ZXT5" -> "Expected ',' or ']' at 2:3",
 )

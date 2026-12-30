@@ -149,7 +149,7 @@ final class YamlReader private (
   private var bare = true
 
   /** The prefixes of the tag handles from `%TAG` directives, or null if there are none. */
-  private var handles: java.util.HashMap[String, String] = null
+  private var handles: java.util.TreeMap[String, String] = null
 
   /** A cache of short strings, indexed by a hash of a few characters. Repeated keys and values
     * share one string. It has 64 or 4096 slots.
@@ -295,7 +295,8 @@ final class YamlReader private (
         if (prefix.isEmpty || !isBlank(buf(pos))) fail("Expected a tag prefix", prefixStart)
         if (isLongerThan(prefix, MaxTagPrefix))
           fail(s"The tag prefix has more than $MaxTagPrefix characters", prefixStart)
-        if (handles eq null) handles = new java.util.HashMap[String, String]
+        // On JS, a hash map is slow if the keys were chosen to have the same hash
+        if (handles eq null) handles = new java.util.TreeMap[String, String]
         if (handles.put(handle, prefix) ne null) fail("The tag handle is declared twice", from)
       } else {
         // Other directives are reserved, and a reader must ignore them
@@ -1319,7 +1320,7 @@ final class YamlReader private (
     if (skipBlanks() == '#') {
       if (pos == from) fail("Expected a space before the comment")
       checkUnquoted(pos, lineEnd)
-    } else if (buf(pos) != '\n') fail("Unexpected text after '|' or '>'")
+    } else if (buf(pos) != '\n') fail("Expected the end of the line after '|' or '>'")
 
     val sb = newBuilder()
     // Line breaks that were read and not yet added
@@ -1394,7 +1395,7 @@ final class YamlReader private (
     val from = pos
     val c = skipBlanks()
     if (c != '\n') {
-      if (c != '#') fail("Unexpected text")
+      if (c != '#') fail("Expected the end of the line or a comment")
       if (pos == from && pos != lineStart && !isBlank(buf(pos - 1)))
         fail("Expected a space before the comment")
       checkUnquoted(pos, lineEnd)
@@ -1713,14 +1714,18 @@ object YamlReader {
   final val DefaultMaxDepth = 256
 
   /** Creates a reader for a string. */
-  def apply(text: String, maxDepth: Int = DefaultMaxDepth): YamlReader =
+  def apply(text: String, maxDepth: Int = DefaultMaxDepth): YamlReader = {
+    if (text eq null) throw new NullPointerException("The text can't be null")
     new YamlReader(text, null, maxDepth)
+  }
 
   /** Creates a reader for `in`. It reads `in` in parts and doesn't close it. It doesn't catch the
     * exceptions of `in`.
     */
-  def from(in: Reader, maxDepth: Int = DefaultMaxDepth): YamlReader =
+  def from(in: Reader, maxDepth: Int = DefaultMaxDepth): YamlReader = {
+    if (in eq null) throw new NullPointerException("The input can't be null")
     new YamlReader(null, in, maxDepth)
+  }
 
   private final val BufferSize = 16 * 1024
   private final val MaxBuffer = Int.MaxValue - 16

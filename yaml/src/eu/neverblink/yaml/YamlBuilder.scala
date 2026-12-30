@@ -18,8 +18,7 @@ final class YamlBuilder extends YamlSink {
   /** Sets the next mapping key. A repeated key keeps its first position and its last value. */
   override def key(name: String): Unit = {
     val top = open.peek
-    if ((top eq null) || !top.isMapping || (top.key ne null))
-      throw new IllegalStateException("A key can't be here")
+    YamlSink.checkKey((top ne null) && top.isMapping, (top ne null) && (top.key ne null))
     if (name eq null) throw new NullPointerException("A key can't be null")
     top.key = name
   }
@@ -63,7 +62,8 @@ final class YamlBuilder extends YamlSink {
     val top = open.peek
     if (top eq null) root = node
     else if (top.isMapping) {
-      top.entries.put(top.key, node)
+      top.keys.add(top.key)
+      top.items.add(node)
       top.key = null
     } else top.items.add(node)
   }
@@ -71,21 +71,14 @@ final class YamlBuilder extends YamlSink {
 
 object YamlBuilder {
   private final class Open(val isMapping: Boolean, tag: String) {
-    val items: java.util.ArrayList[Yaml] = if (isMapping) null else new java.util.ArrayList[Yaml]
-    val entries: java.util.LinkedHashMap[String, Yaml] =
-      if (isMapping) new java.util.LinkedHashMap[String, Yaml] else null
+    val keys: java.util.ArrayList[String] = if (isMapping) new java.util.ArrayList[String] else null
+    val items = new java.util.ArrayList[Yaml]
     var key: String = null
 
-    def result(): Yaml =
-      if (isMapping)
-        new Yaml.Mapping(
-          entries.keySet.toArray(Yaml.NoKeys),
-          entries.values.toArray(Yaml.NoNodes),
-          null,
-          tag,
-          0,
-          0,
-        )
-      else new Yaml.Sequence(items.toArray(Yaml.NoNodes), tag, 0, 0)
+    def result(): Yaml = {
+      val nodes = items.toArray(Yaml.NoNodes)
+      if (isMapping) Yaml.Mapping.make(keys.toArray(Yaml.NoKeys), nodes, tag, 0, 0, null)
+      else new Yaml.Sequence(nodes, tag, 0, 0)
+    }
   }
 }

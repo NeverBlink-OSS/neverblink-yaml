@@ -21,8 +21,8 @@ import java.io.{Reader, StringWriter, Writer}
   * don't matter.
   *
   * @param tag
-  *   the custom tag of the node, such as `!template`, or null. Only the tags in
-  *   [[YamlOptions.tags]] are here.
+  *   the custom tag of the node, such as `!template`, or null. A document can only have the custom
+  *   tags that [[YamlOptions.tags]] allows.
   * @param line
   *   the line where the node starts, from 1, or 0 for a node that was not read from text
   * @param column
@@ -635,13 +635,58 @@ object Yaml {
         column: Int,
         old: Mapping,
     ): Mapping = {
-      val byKey = new java.util.LinkedHashMap[String, Yaml]
-      entries.iterator.foreach((key, value) => byKey.put(nonNull(key), nonNull(value)))
-      val places = if (old.places eq null) null else java.util.Arrays.copyOf(old.places, byKey.size)
+      val keys = new java.util.ArrayList[String]
+      val values = new java.util.ArrayList[Yaml]
+      entries.iterator.foreach { (key, value) =>
+        keys.add(nonNull(key))
+        values.add(nonNull(value))
+      }
+      make(keys.toArray(NoKeys), values.toArray(NoNodes), tag, line, column, old.places)
+    }
+
+    /** Returns a mapping with these entries. A repeated key keeps its first position and its last
+      * value. The first keys have the positions in `oldPlaces`, unless it is null.
+      */
+    private[yaml] def make(
+        keys: Array[String],
+        values: Array[Yaml],
+        tag: String,
+        line: Int,
+        column: Int,
+        oldPlaces: Array[Long],
+    ): Mapping = {
+      val n = keys.length
+      val table = new Array[Int](Keys.tableSize(n))
+      var size = n
+      if (Keys.fill(keys, 0, n, table, table.length) != Keys.Unique) {
+        // Find the repeated keys, which are next to each other when sorted
+        val order = Keys.sort(keys, 0, n)
+        val isRepeated = new Array[Boolean](n)
+        var i = 0
+        while (i < n) {
+          val first = order(i)
+          i += 1
+          while (i < n && keys(order(i)) == keys(first)) {
+            values(first) = values(order(i))
+            isRepeated(order(i)) = true
+            i += 1
+          }
+        }
+        size = 0
+        i = 0
+        while (i < n) {
+          if (!isRepeated(i)) {
+            keys(size) = keys(i)
+            values(size) = values(i)
+            size += 1
+          }
+          i += 1
+        }
+      }
       new Mapping(
-        byKey.keySet.toArray(NoKeys),
-        byKey.values.toArray(NoNodes),
-        places,
+        if (size == n) keys else java.util.Arrays.copyOf(keys, size),
+        if (size == n) values else java.util.Arrays.copyOf(values, size),
+        if (oldPlaces eq null) null else java.util.Arrays.copyOf(oldPlaces, size),
         tag,
         line,
         column,

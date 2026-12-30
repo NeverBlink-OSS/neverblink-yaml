@@ -103,7 +103,7 @@ class YamlSpec extends AnyWordSpec, Matchers {
         "a:\n  b: [\n    x\n]",
       ) shouldBe "Expected an indentation of at least 3 but found 0 at 4:1"
       problem("a: [\nx]") shouldBe "Expected an indentation of at least 1 but found 0 at 2:1"
-      problem("a: [\n  x\n], y") shouldBe "Unexpected text at 3:2"
+      problem("a: [\n  x\n], y") shouldBe "Expected the end of the line or a comment at 3:2"
     }
 
     "give null for an empty document" in {
@@ -116,7 +116,7 @@ class YamlSpec extends AnyWordSpec, Matchers {
       problem("a: 'abc\nb: 1") shouldBe "Expected an indentation of at least 1 but found 0 at 2:1"
       problem("a: 1\nb: \u0000\nc: 3") shouldBe "The character U+0000 is not allowed here at 2:4"
       problem("a: 1\nb: 2\na: 3") shouldBe "The key 'a' is already on line 1 at 3:1"
-      problem("[1]]") shouldBe "Unexpected text at 1:4"
+      problem("[1]]") shouldBe "Expected the end of the line or a comment at 1:4"
       problem("a: [1, 2") shouldBe "The collection is not closed at 1:4"
       problem("\"\\q\"") shouldBe "The escape is not known at 1:2"
       problem("\"\\") shouldBe "The quote is not closed at 1:1"
@@ -212,6 +212,27 @@ class YamlSpec extends AnyWordSpec, Matchers {
       val builder = new YamlBuilder
       builder.scalar("012", YamlKind.Int, "!id")
       builder.result() shouldBe Yaml.Scalar.tagged("!id", "012")
+    }
+
+    "refuse null as input" in {
+      a[NullPointerException] should be thrownBy Yaml.parse(null)
+      a[NullPointerException] should be thrownBy Yaml.readAllFrom(null)
+    }
+
+    "keep the first position and last value of a repeated key" in {
+      val entries = Seq("b" -> 1, "a" -> 2, "b" -> 3, "c" -> 4, "a" -> 5, "b" -> 6)
+      val nodes = entries.map((key, value) => key -> Yaml.int(value))
+      val builder = new YamlBuilder
+      builder.mappingStart()
+      for ((key, value) <- entries) {
+        builder.key(key)
+        builder.int(value)
+      }
+      builder.mappingEnd()
+      for (node <- Seq(Yaml.map(nodes*), Yaml.map() ++ nodes, builder.result()))
+        node.write shouldBe "b: 6\na: 5\nc: 4\n"
+      val read = mapping(Yaml.read("x: 1\n\ny: 2") ++ Seq("y" -> Yaml.int(3), "z" -> Yaml.int(4)))
+      (0 until 3).map(read.keyLine) shouldBe Seq(1, 3, 0)
     }
 
     "treat standard tags the same if all tags are allowed" in {

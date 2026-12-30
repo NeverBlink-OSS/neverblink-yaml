@@ -44,7 +44,7 @@ final class YamlWriter(out: Writer, bufferSize: Int = 4 * 1024) extends YamlSink
   override def sequenceEnd(): Unit = end(isMapping = false)
 
   override def key(name: String): Unit = {
-    if (!isInMapping || afterKey) throw new IllegalStateException("A key can't be here")
+    YamlSink.checkKey(isInMapping, afterKey)
     if (name eq null) throw new NullPointerException("A key can't be null")
     val quoted = Scalars.needsQuotes(name)
     // Values can have these, but replacing them in keys could give two equal keys

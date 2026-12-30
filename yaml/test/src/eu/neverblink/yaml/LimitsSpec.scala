@@ -90,8 +90,7 @@ class LimitsSpec extends AnyWordSpec, Matchers {
     }
 
     "take time in line with the size of the input" in {
-      // A simple implementation takes quadratic time for these inputs, which is minutes at this
-      // size
+      // A simple implementation takes quadratic time for these inputs
       val n = 100000
       val aliases = YamlOptions(aliases = true, tags = Set("!a", "bc"))
       val inputs = Seq[(String, String)](
@@ -114,6 +113,9 @@ class LimitsSpec extends AnyWordSpec, Matchers {
         "quotes in flow keys" -> ("[" + "[\"a\"], " * (n / 4) + "{}: x]"),
         "tags" -> ("%TAG !b! b\n---\n" + "- !b!c x\n" * (n / 4)),
         "anchors" -> (0 until n / 4).map(i => s"- &a$i x\n- *a$i\n").mkString,
+        "anchors with the same hash" -> sameHash(n).map(name => s"- &$name x\n").mkString,
+        "tag handles with the same hash" ->
+          sameHash(n).map(name => s"%TAG !$name! x\n").mkString("", "", "---\n"),
         "one anchor" -> ("- &a x\n" * (n / 4)),
         "keys" -> (0 until n).map(i => s"k$i: 1\n").mkString,
         "keys with the same hash" -> sameHash(n).map(_ + ": 1\n").mkString,
@@ -196,6 +198,20 @@ class LimitsSpec extends AnyWordSpec, Matchers {
       a.hashCode shouldBe b.hashCode
       a.write shouldBe "- " * (n - 1) + "[]\n"
       a.toString.length should be < 1100
+    }
+
+    "be made fast from keys with the same hash" in {
+      val keys = sameHash(50000)
+      val start = System.nanoTime
+      val builder = new YamlBuilder
+      builder.mappingStart()
+      for (key <- keys ++ keys) {
+        builder.key(key)
+        builder.int(1)
+      }
+      builder.mappingEnd()
+      builder.result() shouldBe Yaml.Mapping.from((keys ++ keys).map(_ -> Yaml.int(1)))
+      (System.nanoTime - start) / 1e9 should be < 10.0
     }
 
     "find keys with the same hash fast" in {

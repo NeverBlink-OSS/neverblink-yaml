@@ -94,6 +94,12 @@ trait YamlSink {
 }
 
 private object YamlSink {
+
+  /** Throws an exception if there can't be a key here. */
+  def checkKey(isInMapping: Boolean, afterKey: Boolean): Unit =
+    if (!isInMapping) throw new IllegalStateException("A key can only be in a mapping")
+    else if (afterKey) throw new IllegalStateException("Expected a value after the key")
+
   def failEnd(): Nothing = throw new IllegalStateException("There is no open collection to end")
 
   /** Throws an exception if the open collection can't end.
