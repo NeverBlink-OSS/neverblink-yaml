@@ -111,6 +111,7 @@ class WriterSpec extends AnyWordSpec, Matchers, ScalaCheckPropertyChecks {
         "<<",
         "=",
         "2001-12-14 21:59:43.10 -5",
+        "2001-12-14T21:59:43." + "1" * 50,
         "0x_1",
         "1_0.5",
         "190:20:30.15",
@@ -160,6 +161,36 @@ class WriterSpec extends AnyWordSpec, Matchers, ScalaCheckPropertyChecks {
     "quote keys as it does strings" in {
       Yaml.map(Seq("yes", "1", "a: b", "", "a", "--- a").map(_ -> Yaml.nullValue)*).write shouldBe
         "\"yes\": null\n\"1\": null\n\"a: b\": null\n\"\": null\na: null\n\"--- a\": null\n"
+    }
+
+    "write numbers as YAML 1.1 reads them too" in {
+      val numbers = Seq(
+        "012" -> "12",
+        "-007" -> "-7",
+        "+08" -> "+8",
+        "000" -> "0",
+        "0o17" -> "0xf",
+        "0o7654321" -> "0x1f58d1",
+        "0o0" -> "0x0",
+        "0x1F" -> "0x1F",
+        "1e3" -> "1.0e+3",
+        "1.5E3" -> "1.5E+3",
+        "1.e-3" -> "1.e-3",
+        ".5" -> ".5",
+        "-.5" -> "-0.5",
+        "+.5e1" -> "+0.5e+1",
+        "12" -> "12",
+        "1.50" -> "1.50",
+        "-.inf" -> "-.inf",
+      )
+      for ((text, written) <- numbers) {
+        val node = Yaml.read(text)
+        withClue(s"$text: ") {
+          node.write shouldBe written + "\n"
+          Yaml.read(node.write) shouldBe node
+          Yaml.read(node.write).asDouble shouldBe node.asDouble
+        }
+      }
     }
 
     "write long keys with '?'" in {

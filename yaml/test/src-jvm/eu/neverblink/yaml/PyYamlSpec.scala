@@ -40,8 +40,8 @@ class PyYamlSpec extends AnyWordSpec, Matchers {
       s.kind match {
         case YamlKind.Null => ujson.Null
         case YamlKind.Bool => ujson.Bool(s.asBoolean.get)
-        case YamlKind.Int => ujson.Num(s.asDouble.get)
-        case _ => ujson.Str(s.text)
+        case YamlKind.Int | YamlKind.Float => ujson.Num(s.asDouble.get)
+        case YamlKind.Str => ujson.Str(s.text)
       }
     case s: Yaml.Sequence => ujson.Arr.from(s.items.map(toJson))
     case m: Yaml.Mapping =>

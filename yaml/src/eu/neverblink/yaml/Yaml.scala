@@ -81,9 +81,9 @@ sealed abstract class Yaml(val tag: String, val line: Int, val column: Int) {
   /** Returns the nearest `Double` to a number. */
   def asDouble: Option[Double] = None
 
-  /** Returns the exact value of a number. There is none for infinity, for what is not a number, and
-    * for a number with more than [[Yaml.MaxDigits]] digits, or as large an exponent. Such a number
-    * could take up all memory in a calculation.
+  /** Returns the exact value of a number. Returns `None` for infinity, NaN, and numbers whose
+    * precision or absolute scale is more than [[Yaml.MaxDigits]], or whose text has more than
+    * `MaxDigits + 16` characters. Without these limits, a calculation could take up all memory.
     */
   def asBigDecimal: Option[BigDecimal] = None
 
@@ -251,7 +251,7 @@ object Yaml {
 
   // ---- Parsing ----
 
-  /** Reads a document. An empty one gives null. More than one is an error. */
+  /** Reads one document. An empty one is read as a YAML null. More than one is an error. */
   def parse(text: String, options: YamlOptions = YamlOptions.default): Either[YamlError, Yaml] =
     try new Right(read(text, options))
     catch { case e: YamlError => new Left(e) }
@@ -335,8 +335,9 @@ object Yaml {
   /** A string, number, boolean or null.
     *
     * @param text
-    *   the text of the value, without quotes and escapes. It is the same as in the document, so
-    *   `1.0` and `1.00` are not equal.
+    *   the text of the value, without quotes and escapes. It is the same as in the document.
+    *   Numbers are compared by their digits, so `012` and `12` are equal, and `1.0` and `1.00` are
+    *   not.
     */
   final class Scalar private[Yaml] (
       val text: String,
@@ -365,6 +366,14 @@ object Yaml {
     override def asBoolean: Option[Boolean] =
       if (kindOrdinal == Scalars.Bool) Some(isTrue) else None
 
+    /** The text, with one form for numbers that differ only in how they are written. */
+    private[Yaml] def comparedText: String = {
+      val isNumber = kindOrdinal == Scalars.Int || kindOrdinal == Scalars.Float
+      if (isNumber && Scalars.kindOf(text) == kindOrdinal)
+        Scalars.portableNumber(text, kindOrdinal)
+      else text
+    }
+
     private[Yaml] def isTrue: Boolean = text.charAt(0) == 't' || text.charAt(0) == 'T'
 
     override def asLong: Option[Long] =
@@ -378,10 +387,11 @@ object Yaml {
       if (kindOrdinal != Scalars.Int && kindOrdinal != Scalars.Float) None
       else if (radix != 10) asBigDecimal.map(_.toDouble)
       else
-        text.toLowerCase match {
-          case ".inf" | "+.inf" => Some(Double.PositiveInfinity)
-          case "-.inf" => Some(Double.NegativeInfinity)
-          case ".nan" => Some(Double.NaN)
+        text match {
+          case ".inf" | ".Inf" | ".INF" | "+.inf" | "+.Inf" | "+.INF" =>
+            Some(Double.PositiveInfinity)
+          case "-.inf" | "-.Inf" | "-.INF" => Some(Double.NegativeInfinity)
+          case ".nan" | ".NaN" | ".NAN" => Some(Double.NaN)
           case number => number.toDoubleOption
         }
 
@@ -671,7 +681,9 @@ object Yaml {
             y match {
               case t: Scalar if s.kindOrdinal == t.kindOrdinal =>
                 if (s.kindOrdinal == Scalars.Bool) { if (s.isTrue != t.isTrue) return false }
-                else if (s.kindOrdinal != Scalars.Null && s.text != t.text) return false
+                else if (
+                  s.kindOrdinal != Scalars.Null && s.text != t.text && s.comparedText != t.comparedText
+                ) return false
               case _ => return false
             }
           case s: Sequence =>
@@ -721,7 +733,7 @@ object Yaml {
         case s: Scalar =>
           if (s.kindOrdinal == Scalars.Null) 1
           else if (s.kindOrdinal == Scalars.Bool) if (s.isTrue) 3 else 2
-          else s.text.hashCode * 31 + s.kindOrdinal
+          else s.comparedText.hashCode * 31 + s.kindOrdinal
         case s: Sequence =>
           var i = 0
           while (i < s.size) {

@@ -142,7 +142,7 @@ class YamlSpec extends AnyWordSpec, Matchers {
       Yaml.read("[!!int \"1\", !!float 1, !!bool 'true', !!null '']").toString shouldBe
         "- 1\n- !!float \"1\"\n- true\n- null\n"
       problem("!!int \"1\\nclasses: x\"") shouldBe
-        "The tag says that this is an integer, but it is not at 1:1"
+        "Expected an integer, because of the tag at 1:1"
       problem("!!map [1]") should startWith("The tag 'tag:yaml.org,2002:map' is not allowed")
       problem("!!seq 1") should startWith("The tag doesn't match")
     }
@@ -153,9 +153,41 @@ class YamlSpec extends AnyWordSpec, Matchers {
       root("b") should be theSameInstanceAs root("a")
       root("d") shouldBe Yaml.map("c" -> Yaml.int(3))
       problem("&a [*a]", options) shouldBe
-        "There is no anchor with this name before the alias at 1:5"
+        "An alias can't be in the node that it stands for at 1:5"
       Yaml.readAll("&a 1\n---\n*a", options).next() shouldBe Yaml.int(1)
       a[YamlError] should be thrownBy Yaml.readAll("&a 1\n---\n*a", options).toList
+    }
+
+    "resolve an alias to the last anchor before it" in {
+      val options = YamlOptions(aliases = true)
+      Yaml.read("[&a [ &a inner ], *a]", options) shouldBe Yaml.read("[[inner], inner]")
+      Yaml.read("[&a 1, &a 2, *a]", options) shouldBe Yaml.read("[1, 2, 2]")
+      problem("[&a 1, &a [*a]]", options) shouldBe
+        "An alias can't be in the node that it stands for at 1:12"
+    }
+
+    "check keys with an anchor, and aliases as keys" in {
+      val options = YamlOptions(aliases = true, tags = Set("!t"))
+      problem("&a <<: 1", options) should startWith("Merge keys are not supported")
+      Yaml.read("&a '<<': 1", options) shouldBe Yaml.map("<<" -> Yaml.int(1))
+      problem("[&a !t key, {*a : 1}]", options) should startWith("A key can't have a custom tag")
+      problem("[&a ~, {*a : 1}]", options) should startWith("A key must be a scalar")
+      problem("[&a [], {*a : 1}]", options) should startWith("A key must be a scalar")
+    }
+
+    "decode escapes in tags" in {
+      def tag(text: String) = Yaml.read(text, YamlOptions(tags = _ => true)).tag
+      tag("%TAG !e! tag:example.org,%41/\n--- !e!%42 x") shouldBe "tag:example.org,A/B"
+      tag("!<tag:example.org,%C3%A9> x") shouldBe "tag:example.org,é"
+      tag(Yaml.Scalar.tagged("!\uFFFD", "x").write) shouldBe "!\uFFFD"
+      problem("!%FF x") shouldBe "The tag is not valid UTF-8 at 1:2"
+      problem("%TAG !e! tag:%4\n--- x") shouldBe "Expected two hex digits after '%' at 1:14"
+    }
+
+    "take a byte order mark at the start of each document" in {
+      Yaml.readAll("\uFEFFa\n...\n\uFEFF---\nb\n\uFEFF--- c\n...\n\uFEFFd").toList shouldBe
+        Seq("a", "b", "c", "d").map(Yaml.string)
+      problem("a: \uFEFFb") shouldBe "The character U+FEFF is not allowed here at 1:4"
     }
 
     "read custom tags if they are allowed" in {
@@ -178,6 +210,23 @@ class YamlSpec extends AnyWordSpec, Matchers {
       documents.next() shouldBe Yaml.string("b")
       a[YamlError] should be thrownBy documents.next()
       Yaml.readAll("").toList shouldBe Nil
+    }
+
+    "return a document that ends with '...' without reading more" in {
+      // Fails if it is read to its end, as a stream that stays open would block there
+      val open = new java.io.Reader {
+        private val text = new java.io.StringReader("--- a\n...\n")
+        override def read(chars: Array[Char], from: Int, length: Int): Int = {
+          val n = text.read(chars, from, length)
+          if (n < 0) fail("Read more than the first document")
+          n
+        }
+        override def close(): Unit = ()
+      }
+      Yaml.readAllFrom(open).next() shouldBe Yaml.string("a")
+      val broken = Yaml.readAll("a\n...\n\u0000")
+      broken.next() shouldBe Yaml.string("a")
+      a[YamlError] should be thrownBy broken.next()
     }
   }
 
@@ -229,6 +278,9 @@ class YamlSpec extends AnyWordSpec, Matchers {
       Yaml.read("[~, True]") shouldBe Yaml.read("[null, true]")
       Yaml.read("[1, 2]") should not be Yaml.read("[2, 1]")
       Yaml.read("'1'") should not be Yaml.read("1")
+      Yaml.read("[012, 0o17, 1e3, -.5]") shouldBe Yaml.read("[12, 0xf, 1.0e+3, -0.5]")
+      Yaml.read("[012, 0o17]").hashCode shouldBe Yaml.read("[12, 0xf]").hashCode
+      Yaml.read("1.0") should not be Yaml.read("1.00")
     }
   }
 
@@ -288,6 +340,8 @@ class YamlSpec extends AnyWordSpec, Matchers {
       Yaml.read("4294967296").asInt shouldBe None
       Yaml.read("1.50").asBigDecimal shouldBe Some(BigDecimal("1.5"))
       Yaml.read("1.50").asString shouldBe Some("1.50")
+      for (text <- Seq(".inf", "+.Inf", ".INF"))
+        Yaml.read(text).asDouble shouldBe Some(Double.PositiveInfinity)
       Yaml.read("-.inf").asDouble shouldBe Some(Double.NegativeInfinity)
       Yaml.read(".NaN").asDouble.get.isNaN shouldBe true
       Yaml.read(".nan").asBigDecimal shouldBe None

@@ -1,7 +1,7 @@
 package eu.neverblink.yaml
 
-/** Finds keys in an array. It uses their hash codes, but not if many of them are equal, which could
-  * make it slow for keys that someone chose for that. Then it sorts the keys.
+/** Finds keys in an array with a hash table. If too many keys collide, it uses the sorted keys and
+  * a binary search, so that lookups are also fast for keys that were chosen to collide.
   */
 private[yaml] final class Keys private (table: Array[Int], sorted: Array[Int]) {
 

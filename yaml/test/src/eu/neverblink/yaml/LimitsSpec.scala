@@ -44,6 +44,24 @@ class LimitsSpec extends AnyWordSpec, Matchers {
       problem("- 1\n" * 2000, options.copy(maxAliasedNodes = 1000)) shouldBe ""
     }
 
+    "count the levels that aliases add" in {
+      val options = YamlOptions(aliases = true, maxDepth = 2)
+      problem("[&a [1], *a]", options) shouldBe ""
+      problem("[&a [1], [*a]]", options) shouldBe "Collections are nested deeper than 2 levels"
+      val chain = (1 to 300).map(i => s"- &a$i [*a${i - 1}]\n").mkString("- &a0 []\n", "", "")
+      problem(chain, YamlOptions(aliases = true)) shouldBe
+        "Collections are nested deeper than 256 levels"
+    }
+
+    "refuse a long tag prefix, which each use would repeat" in {
+      val options = YamlOptions(tags = _ => true)
+      def text(n: Int) = s"%TAG !e! ${"x" * n}\n--- !e!y z"
+      problem(text(256), options) shouldBe ""
+      problem(text(257), options) shouldBe "The tag prefix has more than 256 characters"
+      problem(text(257).replace("!e!", "!"), options) shouldBe
+        "The tag prefix has more than 256 characters"
+    }
+
     "take time in line with the size of the input" in {
       // Input for which a simple implementation takes time with the square of the size. At this
       // size, that is minutes.
@@ -78,8 +96,9 @@ class LimitsSpec extends AnyWordSpec, Matchers {
       )
       for ((name, text) <- inputs) {
         val start = System.nanoTime
-        Yaml.parse(text, aliases)
-        Yaml.parse(text.replace("\n", "\r\n"), aliases)
+        for (input <- Seq(text, text.replace("\n", "\r\n")))
+          if (name == "documents") Yaml.readAll(input, aliases).size shouldBe n
+          else Yaml.parse(input, aliases)
         val seconds = (System.nanoTime - start) / 1e9
         withClue(s"$name: ")(seconds should be < 10.0)
       }
@@ -107,6 +126,11 @@ class LimitsSpec extends AnyWordSpec, Matchers {
       problem(s"{$key: 1}") shouldBe ""
       problem(s"? $key\n: 1") shouldBe ""
       problem(s"${"k" * 1024}: 1") shouldBe ""
+      // A character outside of the BMP counts once
+      val emoji = "\uD83D\uDE00"
+      problem(s"${emoji * 1024}: 1") shouldBe ""
+      problem(s"[${emoji * 1024}: 1]") shouldBe ""
+      problem(s"${emoji * 1025}: 1") shouldBe "A key without '?' has more than 1024 characters"
     }
   }
 

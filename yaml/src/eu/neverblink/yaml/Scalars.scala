@@ -65,6 +65,66 @@ private[yaml] object Scalars {
       from == 0 && (word == "nan" || word == "NaN" || word == "NAN")
     }
 
+  /** Returns the number `s`, whose kind is `kind`, in a form that YAML 1.1 reads as the same value.
+    * There, `012` and `0o17` are other values, and a float needs a point and the sign of its
+    * exponent. Returns `s` if it is in such a form.
+    */
+  def portableNumber(s: String, kind: Int): String = {
+    val from = if (s.charAt(0) == '+' || s.charAt(0) == '-') 1 else 0
+    if (kind == Int) {
+      if (s.length > 2 && s.charAt(1) == 'o') octalToHex(s)
+      else if (s.length > 2 && s.charAt(1) == 'x') s
+      else {
+        var i = from
+        while (i < s.length - 1 && s.charAt(i) == '0') i += 1
+        if (i == from) s else s.substring(0, from).concat(s.substring(i))
+      }
+    } else if (isSpecialFloat(s, from)) s
+    else {
+      val point = skipDigits(s, from)
+      val hasPoint = point < s.length && s.charAt(point) == '.'
+      val exponent = if (hasPoint) skipDigits(s, point + 1) else point
+      val needsZero = point == from && from == 1
+      val needsSign = exponent < s.length && isDigit(s.charAt(exponent + 1))
+      if (hasPoint && !needsZero && !needsSign) s
+      else {
+        val sb = new java.lang.StringBuilder(s.length + 4)
+        sb.append(s, 0, from)
+        if (needsZero) sb.append('0')
+        sb.append(s, from, exponent)
+        if (!hasPoint) sb.append(".0")
+        if (exponent < s.length) {
+          sb.append(s.charAt(exponent))
+          if (needsSign) sb.append('+')
+          sb.append(s, exponent + 1, s.length)
+        }
+        sb.toString
+      }
+    }
+  }
+
+  private def octalToHex(s: String): String = {
+    val reversed = new java.lang.StringBuilder(s.length)
+    var bits = 0
+    var count = 0
+    var i = s.length - 1
+    while (i >= 2) {
+      bits |= (s.charAt(i) - '0') << count
+      count += 3
+      if (count >= 4) {
+        reversed.append(Character.forDigit(bits & 0xf, 16))
+        bits >>= 4
+        count -= 4
+      }
+      i -= 1
+    }
+    reversed.append(Character.forDigit(bits, 16))
+    var length = reversed.length
+    while (length > 1 && reversed.charAt(length - 1) == '0') length -= 1
+    reversed.setLength(length)
+    "0x".concat(reversed.reverse.toString)
+  }
+
   private def skipDigits(s: String, from: Int): Int = {
     var i = from
     while (i < s.length && isDigit(s.charAt(i))) i += 1
@@ -182,7 +242,7 @@ private[yaml] object Scalars {
   }
 
   private def isDate(s: String): Boolean =
-    s.length >= 8 && s.length < 64 && s.charAt(4) == '-' && skipDigits(s, 0) == 4 && {
+    s.length >= 8 && s.charAt(4) == '-' && skipDigits(s, 0) == 4 && {
       var i = 5
       while (
         i < s.length && {

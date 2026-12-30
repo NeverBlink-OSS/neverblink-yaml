@@ -104,11 +104,13 @@ object YamlGen {
     1 -> Gen.oneOf(".inf", "-.INF", "0x1F", "0o7", "+1", "1.", "1e5").map(Yaml.Scalar.ofPlain),
   )
 
-  /** Scalars that have the same type in YAML 1.1. */
+  /** Scalars without infinity and NaN, which JSON can't hold. */
   private val simpleScalar: Gen[Yaml] = Gen.frequency(
     6 -> string.map(Yaml.string),
     1 -> Gen.choose(-1000000L, 1000000L).map(Yaml.int(_)),
     1 -> Gen.oneOf(Yaml.nullValue, Yaml.bool(true), Yaml.bool(false)),
+    1 -> Gen.oneOf("012", "-007", "08", "0o17", "0x1F", "1e3", "-.5", "1.5E3", "1.", "2.50")
+      .map(Yaml.Scalar.ofPlain),
   )
 
   def node(depth: Int): Gen[Yaml] = node(depth, scalar)

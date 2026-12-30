@@ -62,16 +62,23 @@ private[yaml] final class TreeBuilder(reader: YamlReader, options: YamlOptions) 
         if (!options.aliases) fail("Aliases are not allowed here")
         val anchor = if (anchors eq null) null else anchors.get(reader.text)
         if (anchor eq null) fail("There is no anchor with this name before the alias")
+        if (anchor.node eq null) fail("An alias can't be in the node that it stands for")
         nodes += anchor.nodes
         aliasedNodes += anchor.nodes
         if (aliasedNodes > options.maxAliasedNodes)
           fail(s"The aliases stand for more than ${options.maxAliasedNodes} nodes")
+        if (depth + anchor.height > options.maxDepth)
+          fail(s"Collections are nested deeper than ${options.maxDepth} levels")
         if (expectsKey)
           anchor.node match {
+            case s: Yaml.Scalar if s.tag ne null => fail("A key can't have a custom tag")
             case s: Yaml.Scalar if s.kind != YamlKind.Null => addKey(s.text)
             case _ => fail("A key must be a scalar other than null")
           }
-        else addValue(anchor.node)
+        else {
+          addValue(anchor.node)
+          if (depth > 0) frames(depth - 1).addHeight(anchor.height)
+        }
       case _ => close()
     }
   }
@@ -83,11 +90,13 @@ private[yaml] final class TreeBuilder(reader: YamlReader, options: YamlOptions) 
   }
 
   private def addKey(): Unit = {
-    if (reader.style == YamlStyle.Plain && (reader.tag eq null) && (reader.anchor eq null)) {
+    val isPlain = reader.style == YamlStyle.Plain && (reader.tag eq null)
+    if (isPlain && reader.text == "<<")
+      fail("Merge keys are not supported. Quote '<<' to use it as a key")
+    if (isPlain && (reader.anchor eq null)) {
       // The usual key, which needs no node
       nodes += 1
       if (Scalars.kindOf(reader.text) == Scalars.Null) fail("A key can't be null")
-      if (reader.text == "<<") fail("Merge keys are not supported. Quote '<<' to use it as a key")
     } else {
       if (scalar().kind == YamlKind.Null) fail("A key can't be null")
       if ((reader.tag ne null) && isCustom(reader.tag)) fail("A key can't have a custom tag")
@@ -129,12 +138,12 @@ private[yaml] final class TreeBuilder(reader: YamlReader, options: YamlOptions) 
         }
     val node = Yaml.Scalar.make(text, kind, custom, reader.line, reader.column, reader.width)
     nodes += 1
-    if (reader.anchor ne null) addAnchor(reader.anchor, node, 1)
+    if (reader.anchor ne null) newAnchor().complete(node, nodes = 1, height = 0)
     node
   }
 
   private def checkKind(text: String, kind: Int, name: String): Int = {
-    if (Scalars.kindOf(text) != kind) fail(s"The tag says that this is $name, but it is not")
+    if (Scalars.kindOf(text) != kind) fail(s"Expected $name, because of the tag")
     kind
   }
 
@@ -152,7 +161,8 @@ private[yaml] final class TreeBuilder(reader: YamlReader, options: YamlOptions) 
       frames(depth) = frame
     }
     depth += 1
-    if ((reader.anchor ne null) && !options.aliases) fail("Anchors are not allowed here")
+    // The name is taken from here on, also in the collection
+    frame.anchor = if (reader.anchor eq null) null else newAnchor()
     val tag = reader.tag
     frame.tag =
       if (
@@ -167,7 +177,7 @@ private[yaml] final class TreeBuilder(reader: YamlReader, options: YamlOptions) 
     frame.values = valueCount
     frame.keys = keyCount
     frame.nodes = nodes
-    frame.anchor = reader.anchor
+    frame.height = 0
     frame.line = reader.line
     frame.column = reader.column
     nodes += 1
@@ -195,18 +205,29 @@ private[yaml] final class TreeBuilder(reader: YamlReader, options: YamlOptions) 
               frame.line,
               frame.column,
             )
+        java.util.Arrays.fill(keys.asInstanceOf[Array[AnyRef]], frame.keys, keyCount, null)
         keyCount = frame.keys
         node
       } else new Yaml.Sequence(children, frame.tag, frame.line, frame.column)
+    // The arrays are used for the next documents too, and must not hold this one
+    java.util.Arrays.fill(values.asInstanceOf[Array[AnyRef]], from, valueCount, null)
     valueCount = from
-    if (frame.anchor ne null) addAnchor(frame.anchor, node, nodes - frame.nodes)
+    val height = frame.height + 1
+    if (frame.anchor ne null) {
+      frame.anchor.complete(node, nodes - frame.nodes, height)
+      frame.anchor = null
+    }
+    if (depth > 0) frames(depth - 1).addHeight(height)
     addValue(node)
   }
 
-  private def addAnchor(name: String, node: Yaml, nodes: Long): Unit = {
+  /** Makes an anchor with the name in the reader. It replaces an earlier one with this name. */
+  private def newAnchor(): Anchor = {
     if (!options.aliases) fail("Anchors are not allowed here")
     if (anchors eq null) anchors = new java.util.HashMap[String, Anchor]
-    anchors.put(name, new Anchor(node, nodes))
+    val anchor = new Anchor
+    anchors.put(reader.anchor, anchor)
+    anchor
   }
 
   /** Fails if the keys from `from` on have a duplicate. */
@@ -262,11 +283,31 @@ private object TreeBuilder {
     var values = 0
     var keys = 0
     var nodes = 0L
-    var anchor: String = null
+    var anchor: Anchor = null
     var tag: String = null
     var line = 0
     var column = 0
+
+    /** The most levels of collections in this one. */
+    var height = 0
+
+    def addHeight(child: Int): Unit = if (child > height) height = child
   }
 
-  final class Anchor(val node: Yaml, val nodes: Long)
+  /** An anchor, whose node is null until it is read. */
+  final class Anchor {
+    var node: Yaml = null
+
+    /** The number of nodes, with those that aliases stand for. */
+    var nodes = 0L
+
+    /** The levels of collections, which is 0 for a scalar. */
+    var height = 0
+
+    def complete(node: Yaml, nodes: Long, height: Int): Unit = {
+      this.node = node
+      this.nodes = nodes
+      this.height = height
+    }
+  }
 }

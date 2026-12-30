@@ -50,25 +50,14 @@ class TestSuiteSpec extends AnyWordSpec, Matchers {
   }
 
   "Yaml.readAll" should {
-    // What a tree can't hold, as JSON can't
-    val unsupported =
-      Set("A key can't be null", "A key can't be a mapping", "A key can't be a sequence")
-
     "give the same data as the JSON of the suite" in {
-      var compared = 0
       for (test <- TestSuiteCases.all if test.isValid; json <- test.json) {
         val tags = "<([^>]+)>".r.findAllMatchIn(test.events).map(_.group(1)).toSet
         val options = YamlOptions(aliases = true, tags = tags -- YamlTagSets.standard)
         withClue(s"${test.id}: ") {
-          try {
-            Yaml.readAll(test.yaml, options).map(toJson).toList shouldBe documents(json)
-            compared += 1
-          } catch {
-            case e: YamlError => unsupported should contain(e.problem)
-          }
+          Yaml.readAll(test.yaml, options).map(toJson).toList shouldBe documents(json)
         }
       }
-      compared should be > 250
     }
   }
 

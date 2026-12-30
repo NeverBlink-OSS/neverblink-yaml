@@ -59,7 +59,8 @@ final class YamlWriter(out: Writer, bufferSize: Int = 4 * 1024) extends YamlSink
     }
     if (kind == YamlKind.Str) if (Scalars.needsQuotes(text)) doubleQuoted(text) else put(text)
     else if (kind == YamlKind.Null) put("null")
-    else if (Scalars.kindOf(text) == kind.ordinal) put(text)
+    else if (Scalars.kindOf(text) == kind.ordinal)
+      put(if (kind == YamlKind.Bool) text else Scalars.portableNumber(text, kind.ordinal))
     else {
       // The text would read back as something else, so its type is written too
       if (tag eq null)

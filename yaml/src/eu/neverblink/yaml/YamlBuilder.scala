@@ -15,7 +15,7 @@ final class YamlBuilder extends YamlSink {
 
   override def sequenceEnd(): Unit = end(isMapping = false)
 
-  /** If a key is given twice in a mapping, it keeps its first place and has the last value. */
+  /** Sets the key of the next value. A repeated key has its first place and its last value. */
   override def key(name: String): Unit = {
     val top = open.peek
     if ((top eq null) || !top.isMapping || (top.key ne null))

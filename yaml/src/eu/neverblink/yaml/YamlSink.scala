@@ -17,7 +17,7 @@ trait YamlSink {
     */
   def scalar(text: String, kind: YamlKind, tag: String = null): Unit
 
-  /** Returns a string, or null if `value` is null. */
+  /** Takes a string, or a null node if `value` is null. */
   final def string(value: String): Unit =
     if (value eq null) nullValue() else scalar(value, YamlKind.Str)
 

@@ -1,6 +1,9 @@
 package eu.neverblink.yaml
 
 import java.io.Reader
+import java.nio.ByteBuffer
+import java.nio.charset.CharacterCodingException
+import java.nio.charset.StandardCharsets.UTF_8
 import scala.annotation.switch
 
 /** Reads YAML 1.2 as a stream of events, one for each call of [[next]].
@@ -130,7 +133,8 @@ final class YamlReader private (
 
   // ---- Documents ----
 
-  private var started = false
+  /** Whether the current line is done, and the next one was not read yet. */
+  private var betweenLines = true
 
   /** Whether a document may start without `---`, and directives are allowed. */
   private var bare = true
@@ -215,12 +219,9 @@ final class YamlReader private (
   private def document(): Int = {
     anchor = null
     tag = null
-    if (!started) {
-      started = true
-      if (advance()) {
-        if (buf(lineStart) == '\uFEFF') lineStart += 1
-        if (!examine()) nextContent()
-      }
+    if (betweenLines) {
+      betweenLines = false
+      nextContent()
     }
     while (marker == EndMarker) {
       pos += 3
@@ -251,7 +252,9 @@ final class YamlReader private (
     bare = explicit
     if (explicit) {
       pos += 3
-      finishLine()
+      checkLineEnd()
+      // The next line is read when it is asked for. The input may be a stream that stays open.
+      betweenLines = true
     }
     depth = 0
     YamlEvent.DocumentEnd
@@ -282,9 +285,10 @@ final class YamlReader private (
         if (!isHandle(handle)) fail("Expected a tag handle such as '!e!'", from)
         skipBlanks()
         val prefixStart = pos
-        val prefix = word()
-        if (prefix.isEmpty || isFlowIndicator(prefix.charAt(0)))
-          fail("Expected a tag prefix", prefixStart)
+        val prefix = if (isFlowIndicator(buf(pos))) "" else tagChars(verbatim = true)
+        if (prefix.isEmpty || !isBlank(buf(pos))) fail("Expected a tag prefix", prefixStart)
+        if (prefix.length > MaxTagPrefix)
+          fail(s"The tag prefix has more than $MaxTagPrefix characters", prefixStart)
         if (handles eq null) handles = new java.util.HashMap[String, String]
         if (handles.put(handle, prefix) ne null) fail("The tag handle is declared twice", from)
       } else {
@@ -396,9 +400,16 @@ final class YamlReader private (
   /** Returns whether a `:` follows, which makes the node that starts at `from` a key. */
   private def isKey(from: Int): Boolean =
     skipBlanks() == ':' && isBlank(buf(pos + 1)) && {
-      if (pos - from > MaxKey) fail(s"A key without '?' has more than $MaxKey characters", from)
+      checkKeyLength(from)
       true
     }
+
+  private def checkKeyLength(from: Int): Unit =
+    if (isTooLongKey(from, pos))
+      fail(s"A key without '?' has more than $MaxKey characters", from)
+
+  private def isTooLongKey(from: Int, until: Int): Boolean =
+    until - from > MaxKey && Character.codePointCount(buf, from, until - from) > MaxKey
 
   /** Reads a node inside a block collection, or the root node.
     *
@@ -759,7 +770,7 @@ final class YamlReader private (
       entry && lineNo == startLine && skipBlanks() == ':' &&
       (afterJson || isFlowBlank(buf(pos + 1)))
     ) {
-      if (pos - start > MaxKey) fail(s"A key without '?' has more than $MaxKey characters", start)
+      checkKeyLength(start)
       pos += 1
       keep(event)
       push(FlowPairValue, 0)
@@ -774,7 +785,8 @@ final class YamlReader private (
     * and a `:` follows it.
     */
   private def isFlowKey(block: Boolean): Boolean = {
-    val end = math.min(lineEnd, pos + MaxKey)
+    // A character takes up to two places
+    val end = math.min(lineEnd, pos + 2 * MaxKey)
     var i = pos
     var open = 0
     // Whether a scalar can start here. Only there, a quote starts a quoted scalar.
@@ -792,7 +804,7 @@ final class YamlReader private (
           if (open == 0) {
             i += 1
             while (buf(i) == ' ' || buf(i) == '\t') i += 1
-            return buf(i) == ':' && (!block || isBlank(buf(i + 1)))
+            return buf(i) == ':' && (!block || isBlank(buf(i + 1))) && !isTooLongKey(pos, i)
           }
           atStart = false
           json = true
@@ -894,7 +906,10 @@ final class YamlReader private (
         if (suffix.isEmpty) "!"
         else {
           val declared = prefixOf("!")
-          (if (declared ne null) declared else "!").concat(suffix)
+          if (declared ne null) declared.concat(suffix)
+          // Without escapes the tag is as it is written, and repeated ones share a string
+          else if (pos - from == suffix.length + 1) substring(from, pos)
+          else "!".concat(suffix)
         }
       }
     }
@@ -930,9 +945,8 @@ final class YamlReader private (
         }
         n += 1
       }
-      val decoded = new String(bytes, 0, n, java.nio.charset.StandardCharsets.UTF_8)
-      if (decoded.indexOf('\uFFFD') >= 0) fail("The tag is not valid UTF-8", from)
-      decoded
+      try UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes, 0, n)).toString
+      catch { case _: CharacterCodingException => fail("The tag is not valid UTF-8", from) }
     }
   }
 
@@ -1348,6 +1362,12 @@ final class YamlReader private (
 
   /** Checks that the rest of the line is empty or a comment, and moves to the next content. */
   private def finishLine(): Unit = {
+    checkLineEnd()
+    nextContent()
+  }
+
+  /** Fails unless the rest of the line is empty or a comment. */
+  private def checkLineEnd(): Unit = {
     val from = pos
     val c = skipBlanks()
     if (c != '\n') {
@@ -1356,7 +1376,6 @@ final class YamlReader private (
         fail("Expected a space before the comment")
       checkUnquoted(pos, lineEnd)
     }
-    nextContent()
   }
 
   /** Moves to the next line that has more than space and comments. */
@@ -1369,6 +1388,11 @@ final class YamlReader private (
   /** Finds the content of the current line. Returns false if there is none. */
   private def examine(): Boolean = {
     val buf = this.buf
+    // Each document may start with a byte order mark
+    if (
+      hasSpecial && buf(lineStart) == '\uFEFF' &&
+      (depth == 0 || markerAt(lineStart + 1) == StartMarker)
+    ) lineStart += 1
     var i = lineStart
     while (buf(i) == ' ') i += 1
     indent = i - lineStart
@@ -1663,6 +1687,9 @@ object YamlReader {
 
   /** The most characters of a key without `?`, from the YAML spec. */
   private final val MaxKey = 1024
+
+  /** The most characters of a prefix in a `%TAG` directive. Each tag that uses it repeats it. */
+  private final val MaxTagPrefix = 256
 
   private final val NoMarker = 0
   private final val StartMarker = 1
