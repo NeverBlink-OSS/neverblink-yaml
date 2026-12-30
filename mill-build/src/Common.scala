@@ -15,7 +15,7 @@ object Version {
   val scalaNative = "0.5.14"
 }
 
-/** A module without a published artifact. */
+/** A module that isn't published. */
 trait InternalModule extends ScalaModule, ScalafmtModule {
   def scalaVersion = Version.scala
 
@@ -27,12 +27,14 @@ trait LibraryModule extends InternalModule, PlatformScalaModule, PublishModule {
     super.scalacOptions() ++ Option.when(optimize())("-opt")
   }
 
-  /** The optimizer makes compiling slower, so on CI it only runs for releases. */
+  /** Returns whether to use the optimizer. It makes compilation slower, so CI only uses it for
+    * releases.
+    */
   def optimize = Task.Input(
     !Task.env.contains("CI") || Task.env.get("GITHUB_REF_TYPE").contains("tag"),
   )
 
-  /** The version of a `v*` tag on a release build, and a snapshot otherwise. */
+  /** Returns the version from a `v*` tag, or a snapshot version for other builds. */
   def publishVersion = Task.Input(
     Task.env.get("GITHUB_REF_NAME")
       .filter(name =>
@@ -74,7 +76,7 @@ trait LibraryTestModule extends ScalaModule, TestModule.ScalaTest, ScalafmtModul
 
   override def scalaTestVersion = Task("3.2.20")
 
-  /** The official test suite, which JS and Native can't read from files. */
+  /** The official test suite. JS and Native can't read it from files, so it becomes Scala source. */
   def testSuite = Task.Source(mill.api.BuildCtx.workspaceRoot / "yaml" / "test" / "yaml-test-suite")
 
   override def generatedSources = Task {

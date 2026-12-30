@@ -6,17 +6,17 @@ import java.nio.charset.CharacterCodingException
 import java.nio.charset.StandardCharsets.UTF_8
 import scala.annotation.switch
 
-/** Reads YAML 1.2 as a stream of events, one for each call of [[next]].
+/** Reads YAML 1.2 as a stream of events. Each call of [[next]] reads one event.
   *
-  * The reader takes all of YAML, including anchors, tags and streams of several documents. Use
-  * [[Yaml.parse]] for the subset that has the same shape as JSON.
+  * The reader supports all of YAML 1.2, including anchors, tags and streams of documents. Use
+  * [[Yaml.parse]] to read a document with the same data as JSON.
   *
-  * The details of the last event are in the fields of the reader, so reading an event allocates
-  * nothing but the text of a scalar. The input is read a line at a time. Only the current line, the
-  * current scalar and the open collections are kept in memory.
+  * The fields of the reader have the details of the last event. The reader keeps the current line,
+  * the current scalar and the open collections in memory. It also keeps the tag handles of the
+  * document and a cache of short strings.
   *
-  * [[next]] throws a [[YamlError]] if the input is not valid YAML. The reader can't be used after
-  * that.
+  * [[next]] throws a [[YamlError]] if the input is not valid YAML. Don't use the reader after an
+  * error.
   */
 final class YamlReader private (
     private var string: String,
@@ -27,34 +27,34 @@ final class YamlReader private (
 
   // ---- The last event ----
 
-  /** The text of a scalar, or the name of the anchor that an alias refers to. */
+  /** The text of a scalar, or the anchor name of an alias. */
   var text: String = null
 
-  /** How the last scalar was written: one of the constants in [[YamlStyle]]. */
+  /** The style of the last scalar: one of the constants in [[YamlStyle]]. */
   var style: Int = 0
 
   /** The anchor of the last node, or null. */
   var anchor: String = null
 
-  /** The full tag of the last node, such as `tag:yaml.org,2002:int` or `!local`. It is `!` for a
-    * node marked as not to be resolved, and null for a node without a tag.
+  /** The full tag of the last node, such as `tag:yaml.org,2002:int` or `!local`. It is null for a
+    * node without a tag.
     */
   var tag: String = null
 
-  /** The line where the event starts, from 1. A node starts at its anchor or tag, if that is on the
-    * same line as its content.
+  /** The line of the event, from 1. A node starts at its anchor or tag if they are on the same line
+    * as its content.
     */
   var line: Int = 0
 
-  /** The column where the event starts, from 1, in UTF-16 units. */
+  /** The column of the event in UTF-16 units, from 1. */
   var column: Int = 0
 
-  /** The length of a scalar or alias that is on one line, with its anchor and tag, and 0 for other
+  /** The length of a scalar or alias on one line, including its anchor and tag. It is 0 for other
     * events.
     */
   var width: Int = 0
 
-  /** Whether the start or end of a document is written out, as `---` or `...`. */
+  /** Whether the document has a `---` for its start event, or a `...` for its end event. */
   var explicit: Boolean = false
 
   // ---- Input ----
@@ -67,7 +67,7 @@ final class YamlReader private (
   private var stringPos = 0
   private var limit = 0
 
-  /** Where the line after the current one starts. */
+  /** The start of the next line. */
   private var nextStart = 0
 
   // ---- The current line ----
@@ -88,8 +88,8 @@ final class YamlReader private (
   /** The next character to read. */
   private var pos = 0
 
-  /** The number of spaces before the content of the line. For a collection that starts inside a
-    * line, as in `- - a`, its column.
+  /** The number of spaces before the content of the line. After an indicator, as in `- - a`, it is
+    * the column of the nested collection.
     */
   private var indent = 0
 
@@ -109,15 +109,15 @@ final class YamlReader private (
   private var indents = new Array[Int](16)
   private var depth = 0
 
-  /** The least indentation of the lines of the current flow collection. */
+  /** The minimum indentation of lines in the current flow collection. */
   private var flowMin = 0
 
-  /** Where the outermost flow collection starts. */
+  /** The position of the outermost flow collection. */
   private var flowLine = 0
   private var flowColumn = 0
 
-  /** Whether the last node in a flow collection ends with a quote or a bracket. After such a key,
-    * `:` needs no space.
+  /** Whether the last node in a flow collection ends with a quote or a bracket. A `:` after such a
+    * key needs no space.
     */
   private var afterJson = false
 
@@ -133,17 +133,17 @@ final class YamlReader private (
 
   // ---- Documents ----
 
-  /** Whether the current line is done, and the next one was not read yet. */
+  /** Whether the current line is complete and the next one is still unread. */
   private var betweenLines = true
 
   /** Whether a document may start without `---`, and directives are allowed. */
   private var bare = true
 
-  /** The prefix of each tag handle in the `%TAG` directives of the document, or null. */
+  /** The prefixes of the tag handles from `%TAG` directives, or null if there are none. */
   private var handles: java.util.HashMap[String, String] = null
 
-  /** Strings read before, by a hash of a few characters. Repeated keys and values then share one
-    * string. The size is at most 2^16.
+  /** A cache of short strings, indexed by a hash of a few characters. Repeated keys and values
+    * share one string. It has at most 2^16 entries.
     */
   private val strings = new Array[String](
     if ((string ne null) && string.length < 4096) 64 else 4096,
@@ -151,8 +151,8 @@ final class YamlReader private (
 
   private var builder: java.lang.StringBuilder = null
 
-  /** Reads the next event and returns its kind, one of the constants in [[YamlEvent]]. After the
-    * end of the input it returns [[YamlEvent.StreamEnd]] each time.
+  /** Reads the next event. Returns one of the constants in [[YamlEvent]]. At the end of the input,
+    * each call returns [[YamlEvent.StreamEnd]].
     */
   def next(): Int =
     if (pending != NoPending) nextPending()
@@ -183,9 +183,6 @@ final class YamlReader private (
           else fail("Expected ',' or ']'")
         case FlowMapKey => flowMapKey()
         case FlowMapColon => flowColon(FlowMapAfter)
-        case FlowMapValue =>
-          kinds(top) = FlowMapAfter
-          flowNode(entry = false)
         case FlowMapAfter =>
           if (flowSpace() == ',') {
             pos += 1
@@ -323,8 +320,7 @@ final class YamlReader private (
 
   // ---- Block collections ----
 
-  /** Returns whether the current line has an entry of a block collection with the indentation `n`.
-    */
+  /** Returns whether the current line has an entry of a block collection with indentation `n`. */
   private def atEntry(n: Int): Boolean = !eof && marker == NoMarker && indent == n && !tabbed
 
   private def blockSeqEntry(n: Int): Int =
@@ -370,7 +366,7 @@ final class YamlReader private (
         } else {
           val event = (buf(pos): @switch) match {
             case '[' | '{' =>
-              if (!mayHaveFlowKey || !isFlowKey(block = true)) failKey()
+              if (!mayHaveFlowKey || !isFlowKey(from, block = true)) failKey()
               kinds(top) = BlockMapFlowKey
               val event = flowStart(n)
               startAt(startColumn)
@@ -397,7 +393,7 @@ final class YamlReader private (
       }
     }
 
-  /** Returns whether a `:` follows, which makes the node that starts at `from` a key. */
+  /** Returns whether the node that starts at `from` is a key, because a `:` follows it. */
   private def isKey(from: Int): Boolean =
     skipBlanks() == ':' && isBlank(buf(pos + 1)) && {
       checkKeyLength(from)
@@ -411,16 +407,16 @@ final class YamlReader private (
   private def isTooLongKey(from: Int, until: Int): Boolean =
     until - from > MaxKey && Character.codePointCount(buf, from, until - from) > MaxKey
 
-  /** Reads a node inside a block collection, or the root node.
+  /** Reads the root node or a node in a block collection.
     *
     * @param n
-    *   the indentation of the collection around the node
+    *   the indentation of the parent collection
     * @param mode
-    *   [[Inline]] after `key:` or `---`, where a block collection can't start on the same line,
-    *   [[Compact]] after `-`, `?` or an explicit `:`, where it can, and [[Fresh]] at the start of a
-    *   line
+    *   the position of the node: [[Inline]] after `key:` or `---`, [[Compact]] after `-`, `?` or an
+    *   explicit `:`, and [[Fresh]] at the start of a line. A block collection can't start in the
+    *   mode [[Inline]].
     * @param dashAtParent
-    *   whether a sequence may have the same indentation as the collection around it
+    *   whether a sequence may have the same indentation as the parent collection
     */
   private def blockNode(n: Int, mode: Int, dashAtParent: Boolean): Int = {
     // Whether a block collection can start here
@@ -510,7 +506,7 @@ final class YamlReader private (
     } else
       (c: @switch) match {
         case '[' | '{' =>
-          if (collection && mayHaveFlowKey && isFlowKey(block = true)) {
+          if (collection && mayHaveFlowKey && isFlowKey(start, block = true)) {
             at(start)
             mapping(start, nodeAnchor, nodeTag, FlowPending)
           } else {
@@ -572,9 +568,7 @@ final class YamlReader private (
       }
   }
 
-  /** Returns whether the current line isn't a part of a node in a collection with the indentation
-    * `n`.
-    */
+  /** Returns whether the current line is outside of a collection with indentation `n`. */
   private def isOutside(n: Int, dashAtParent: Boolean): Boolean =
     indent <= n && !(dashAtParent && atEntry(n) && buf(pos) == '-' && isBlank(buf(pos + 1))) ||
       eof || marker != NoMarker
@@ -590,7 +584,9 @@ final class YamlReader private (
     }
   }
 
-  /** Starts a block mapping at `start` whose first key was just read, and is given after it. */
+  /** Starts a block mapping at `start`. Its first key was already read, so the event `key` is
+    * returned next.
+    */
   private def mapping(start: Int, nodeAnchor: String, nodeTag: String, key: Int): Int = {
     keep(key)
     push(if (key == FlowPending) BlockMapFlowKey else BlockMapValue, start - lineStart)
@@ -600,7 +596,7 @@ final class YamlReader private (
     YamlEvent.MappingStart
   }
 
-  /** Keeps the event in the fields to give it later. */
+  /** Saves the event in the fields. The next call of [[next]] returns it. */
   private def keep(event: Int): Unit = {
     pending = event
     pendingText = text
@@ -711,7 +707,7 @@ final class YamlReader private (
     }
   }
 
-  /** Reads the value after a key, or gives an empty one if there is no `:`. */
+  /** Reads the value of a key. Returns an empty scalar if there is no `:`. */
   private def flowColon(after: Int): Int = {
     kinds(depth - 1) = after
     if (flowSpace() == ':' && (afterJson || isFlowBlank(buf(pos + 1)))) {
@@ -723,8 +719,8 @@ final class YamlReader private (
   /** Reads a node in a flow collection.
     *
     * @param entry
-    *   whether the node is an entry of a sequence, which can be a key of a mapping with one entry,
-    *   as in `[a: 1]`
+    *   whether the node is an entry of a sequence. Such an entry can be a mapping with one key, as
+    *   in `[a: 1]`.
     */
   private def flowNode(entry: Boolean): Int = {
     var c = flowSpace()
@@ -738,7 +734,7 @@ final class YamlReader private (
     afterJson = false
     val event = c match {
       case '[' | '{' =>
-        if (entry && mayHaveFlowKey && startLine == lineNo && isFlowKey(block = false)) {
+        if (entry && mayHaveFlowKey && startLine == lineNo && isFlowKey(start, block = false)) {
           at(start)
           keep(FlowPending)
           push(FlowPairColon, 0)
@@ -781,12 +777,12 @@ final class YamlReader private (
     } else event
   }
 
-  /** Returns whether the flow collection at the current position is a key: it ends on this line,
-    * and a `:` follows it.
+  /** Returns whether the flow collection at the current position is a key. A key ends on the same
+    * line and has a `:` after it. `from` is the start of the key, including its anchor and tag.
     */
-  private def isFlowKey(block: Boolean): Boolean = {
+  private def isFlowKey(from: Int, block: Boolean): Boolean = {
     // A character takes up to two places
-    val end = math.min(lineEnd, pos + 2 * MaxKey)
+    val end = math.min(lineEnd, from + 2 * MaxKey)
     var i = pos
     var open = 0
     // Whether a scalar can start here. Only there, a quote starts a quoted scalar.
@@ -804,7 +800,7 @@ final class YamlReader private (
           if (open == 0) {
             i += 1
             while (buf(i) == ' ' || buf(i) == '\t') i += 1
-            return buf(i) == ':' && (!block || isBlank(buf(i + 1))) && !isTooLongKey(pos, i)
+            return buf(i) == ':' && (!block || isBlank(buf(i + 1))) && !isTooLongKey(from, i)
           }
           atStart = false
           json = true
@@ -812,6 +808,7 @@ final class YamlReader private (
           atStart = true
           json = false
         case ' ' | '\t' =>
+        case '?' if atStart && isBlank(buf(i + 1)) =>
         case '#' if buf(i - 1) == ' ' || buf(i - 1) == '\t' => return false
         case ':' if json || isFlowBlank(buf(i + 1)) =>
           atStart = true
@@ -917,7 +914,7 @@ final class YamlReader private (
 
   private def prefixOf(handle: String): String = if (handles eq null) null else handles.get(handle)
 
-  /** Reads the characters of a tag and decodes the ones written as `%` and their UTF-8 bytes. */
+  /** Reads the characters of a tag and decodes its `%` escapes. */
   private def tagChars(verbatim: Boolean): String = {
     val from = pos
     var escaped = false
@@ -980,8 +977,7 @@ final class YamlReader private (
     }
   }
 
-  /** Reads the part of a plain scalar on this line. The position is then at what ended it: `:`, `#`
-    * or the end of the line.
+  /** Reads the part of a plain scalar on this line. Stops at a `:`, a `#` or the end of the line.
     */
   private def plainLine(): Unit = {
     val from = pos
@@ -1015,7 +1011,7 @@ final class YamlReader private (
     end
   }
 
-  /** Adds the lines after the first one to a plain scalar. The current line is the second one. */
+  /** Adds the other lines of a plain scalar. The current line must be its second line. */
   private def plainLines(n: Int): Unit = {
     val sb = newBuilder()
     sb.append(text)
@@ -1060,7 +1056,8 @@ final class YamlReader private (
     }
   }
 
-  /** Moves to the next line in a flow collection. Returns whether a plain scalar goes on there. */
+  /** Moves to the next line in a flow collection. Returns whether the plain scalar continues there.
+    */
   private def nextFlowPlain(): Boolean = {
     nextContent()
     checkFlowLine()
@@ -1090,7 +1087,9 @@ final class YamlReader private (
     end
   }
 
-  /** Adds what a line break and `blank` empty lines after it stand for in a scalar. */
+  /** Adds a folded line break to a scalar: a space, or a line break for each of the `blank` empty
+    * lines.
+    */
   private def fold(sb: java.lang.StringBuilder, blank: Int): Unit =
     if (blank == 0) sb.append(' ')
     else breaks(sb, blank)
@@ -1170,14 +1169,14 @@ final class YamlReader private (
     width = if (lineNo == startLine) pos - open else 0
   }
 
-  /** Returns the end of the text from `from` to `until`, without the space at its end. */
+  /** Returns the end of the text from `from` to `until` without trailing space. */
   private def trimEnd(from: Int, until: Int): Int = {
     var end = until
     while (end > from && (buf(end - 1) == ' ' || buf(end - 1) == '\t')) end -= 1
     end
   }
 
-  /** Finds the next character with a meaning in double quotes. */
+  /** Returns the position of the next special character in double quotes. */
   private def quotedRun(from: Int): Int = {
     val buf = this.buf
     var i = from
@@ -1188,8 +1187,8 @@ final class YamlReader private (
     i
   }
 
-  /** Moves to the next line with content inside quotes. Returns the number of empty lines before
-    * it.
+  /** Moves to the next line with content in a quoted scalar. Returns the number of empty lines
+    * before it.
     */
   private def nextQuotedLine(min: Int): Int = {
     var blank = 0
@@ -1210,7 +1209,7 @@ final class YamlReader private (
     blank
   }
 
-  /** Adds the character of the escape whose code is at `at`. Returns the position after it. */
+  /** Adds the character for the escape code at `at`. Returns the position after the escape. */
   private def escape(at: Int, sb: java.lang.StringBuilder): Int = {
     (buf(at): @switch) match {
       case 'n' => sb.append('\n')
@@ -1259,7 +1258,7 @@ final class YamlReader private (
     at + 1
   }
 
-  /** Returns the number in the `n` hex digits after the position `at`. */
+  /** Returns the value of the `n` hex digits after position `at`. */
   private def hex(at: Int, n: Int): Int = {
     var value = 0
     var i = at + 1
@@ -1272,8 +1271,8 @@ final class YamlReader private (
     value
   }
 
-  /** Reads a `|` or `>` scalar in a collection with the indentation `n`. The end of the input
-    * counts as the end of a line, so the text ends with a line break also there.
+  /** Reads a `|` or `>` scalar in a collection with indentation `n`. The end of the input counts as
+    * a line break.
     */
   private def blockScalar(n: Int): Int = {
     at(pos)
@@ -1378,14 +1377,14 @@ final class YamlReader private (
     }
   }
 
-  /** Moves to the next line that has more than space and comments. */
+  /** Moves to the next line with content other than comments. */
   private def nextContent(): Unit = {
     blankLines = 0
     sawComment = false
     while (advance()) if (examine()) return
   }
 
-  /** Finds the content of the current line. Returns false if there is none. */
+  /** Finds the content of the current line. Returns false if the line is empty or a comment. */
   private def examine(): Boolean = {
     val buf = this.buf
     // Each document may start with a byte order mark
@@ -1502,8 +1501,8 @@ final class YamlReader private (
     true
   }
 
-  /** Reads more input after the part of the next line that was read before, which moves to the
-    * start of the buffer, even at the end of the input. Returns false if there was no more.
+  /** Reads more input. First moves the unread part of the next line to the start of the buffer.
+    * Returns false at the end of the input.
     */
   private def more(): Boolean = {
     if ((string eq null) && (in eq null)) return false
@@ -1549,14 +1548,15 @@ final class YamlReader private (
     buf(i)
   }
 
-  /** Sets the place of the event to `i` on the current line. */
+  /** Sets the position of the event to `i` on the current line. */
   private def at(i: Int): Unit = {
     line = lineNo
     column = i - lineStart + 1
     width = 0
   }
 
-  /** Moves the start of the event to its anchor or tag, at `start` on the same line. */
+  /** Moves the start of the event to its anchor or tag. `start` is their column on the same line.
+    */
   private def startAt(start: Int): Unit = {
     if (width != 0) width += column - start
     column = start
@@ -1580,8 +1580,8 @@ final class YamlReader private (
     builder
   }
 
-  /** Returns the text of the current line from `from` to `until`. Short texts that repeat share a
-    * string.
+  /** Returns the text of the current line from `from` to `until`. Short strings come from the
+    * cache.
     */
   private def substring(from: Int, until: Int): String = {
     val length = until - from
@@ -1661,20 +1661,21 @@ final class YamlReader private (
       message,
       lineNo,
       math.max(i - lineStart, 0) + 1,
-      if (eof) "" else new String(buf, lineStart, lineEnd - lineStart),
+      if (eof) "" else java.nio.CharBuffer.wrap(buf, lineStart, lineEnd - lineStart),
     )
 }
 
 object YamlReader {
 
-  /** The most levels that collections may be nested in, unless another limit is given. */
+  /** The default maximum nesting depth of collections. */
   final val DefaultMaxDepth = 256
 
-  /** Reads from a string. */
+  /** Creates a reader for a string. */
   def apply(text: String, maxDepth: Int = DefaultMaxDepth): YamlReader =
     new YamlReader(text, null, maxDepth)
 
-  /** Reads from `in` a part at a time. The reader doesn't close `in`, and passes on its exceptions.
+  /** Creates a reader for `in`. It reads `in` in parts and doesn't close it. It doesn't catch the
+    * exceptions of `in`.
     */
   def from(in: Reader, maxDepth: Int = DefaultMaxDepth): YamlReader =
     new YamlReader(null, in, maxDepth)
@@ -1682,13 +1683,13 @@ object YamlReader {
   private final val BufferSize = 16 * 1024
   private final val MaxBuffer = Int.MaxValue - 16
 
-  /** Texts at most this long are shared. Longer ones rarely repeat. */
+  /** The maximum length of a string in the cache. Longer strings rarely repeat. */
   private final val MaxShared = 64
 
-  /** The most characters of a key without `?`, from the YAML spec. */
+  /** The maximum number of characters of a key without `?`, from the YAML spec. */
   private final val MaxKey = 1024
 
-  /** The most characters of a prefix in a `%TAG` directive. Each tag that uses it repeats it. */
+  /** The maximum length of a tag prefix. Every tag with the prefix has a copy of it. */
   private final val MaxTagPrefix = 256
 
   private final val NoMarker = 0
@@ -1716,7 +1717,6 @@ object YamlReader {
   private final val FlowSeqAfter = 9
   private final val FlowMapKey = 10
   private final val FlowMapColon = 11
-  private final val FlowMapValue = 12
   private final val FlowMapAfter = 13
   private final val FlowPairKey = 14
   private final val FlowPairColon = 15

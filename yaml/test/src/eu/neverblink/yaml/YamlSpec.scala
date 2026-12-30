@@ -143,8 +143,11 @@ class YamlSpec extends AnyWordSpec, Matchers {
         "- 1\n- !!float \"1\"\n- true\n- null\n"
       problem("!!int \"1\\nclasses: x\"") shouldBe
         "Expected an integer, because of the tag at 1:1"
-      problem("!!map [1]") should startWith("The tag 'tag:yaml.org,2002:map' is not allowed")
+      problem("!!map [1]") should startWith("The tag doesn't match")
       problem("!!seq 1") should startWith("The tag doesn't match")
+      Yaml.read("!!float 012").asDouble shouldBe Some(12.0)
+      for (text <- Seq("0x10", "0o17", "x"))
+        problem(s"!!float $text") shouldBe "Expected a decimal number, because of the tag at 1:1"
     }
 
     "read aliases if they are allowed" in {
@@ -188,6 +191,31 @@ class YamlSpec extends AnyWordSpec, Matchers {
       Yaml.readAll("\uFEFFa\n...\n\uFEFF---\nb\n\uFEFF--- c\n...\n\uFEFFd").toList shouldBe
         Seq("a", "b", "c", "d").map(Yaml.string)
       problem("a: \uFEFFb") shouldBe "The character U+FEFF is not allowed here at 1:4"
+    }
+
+    "keep the text of a node with a custom tag" in {
+      val options = YamlOptions(tags = _ => true)
+      for (text <- Seq("!!binary 0123", "!id 0012", "!id 1e3", "!id null", "!id 0o17", "!id")) {
+        val node = Yaml.read(text, options)
+        node.asString shouldBe Some(text.dropWhile(_ != ' ').trim)
+        Yaml.read(node.write, options) shouldBe node
+      }
+      val builder = new YamlBuilder
+      builder.scalar("012", YamlKind.Int, "!id")
+      builder.result() shouldBe Yaml.Scalar.tagged("!id", "012")
+    }
+
+    "treat standard tags the same if all tags are allowed" in {
+      val options = YamlOptions(tags = _ => true)
+      Yaml.read("!!str 23: value", options) shouldBe Yaml.map("23" -> Yaml.string("value"))
+      Yaml.read("!!map {a: !!seq []}", options) shouldBe Yaml.map("a" -> Yaml.seq())
+      for (text <- Seq("!!map [1]", "!!seq {a: 1}", "!!int {a: 1}", "!!str [1]", "!!null []"))
+        problem(text, options) shouldBe "The tag doesn't match the value at 1:1"
+    }
+
+    "find the end of a collection that is a key" in {
+      Yaml.read("[? \"] : value\" : x]") shouldBe Yaml.read("[{'] : value': x}]")
+      problem("[[? \"] : value\" : x]: y]") shouldBe "A key can't be a sequence at 1:2"
     }
 
     "read custom tags if they are allowed" in {
@@ -350,6 +378,24 @@ class YamlSpec extends AnyWordSpec, Matchers {
       Yaml.float(1.0).kind shouldBe YamlKind.Float
       Yaml.float(1e300).asDouble shouldBe Some(1e300)
       Yaml.float(BigDecimal(5)).kind shouldBe YamlKind.Float
+    }
+
+    "round hexadecimal and octal integers to the nearest double" in {
+      def check(digits: String, prefix: String, radix: Int) =
+        withClue(s"$prefix$digits: ") {
+          val expected = BigDecimal(BigInt(digits, radix)).bigDecimal.toString.toDouble
+          Yaml.read(prefix + digits).asDouble shouldBe Some(expected)
+        }
+      Yaml.read("0x" + "0" * 2000 + "1").asDouble shouldBe Some(1.0)
+      Yaml.read("0x1" + "0" * 256).asDouble shouldBe Some(Double.PositiveInfinity)
+      Yaml.read("0x" + "f" * 100000).asDouble shouldBe Some(Double.PositiveInfinity)
+      // The first two are in the middle between two doubles, and the next one is just above
+      for (
+        digits <- Seq("20000000000001", "20000000000003", "20000000000001" + "0" * 40 + "1", "0") ++
+          Seq("fffffffffffff8", "fffffffffffff7ff", "f" * 255, "7" * 200)
+      ) check(digits, "0x", 16)
+      for (digits <- Seq("400000000000000001", "4000000000000000010000000001", "7" * 300, "00"))
+        check(digits, "0o", 8)
     }
 
     "find keys in large mappings" in {

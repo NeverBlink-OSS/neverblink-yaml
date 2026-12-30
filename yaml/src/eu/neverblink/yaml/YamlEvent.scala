@@ -1,10 +1,10 @@
 package eu.neverblink.yaml
 
-/** The kinds of events that [[YamlReader.next]] returns.
+/** The events that [[YamlReader.next]] returns.
   *
   * A document is a [[DocumentStart]], one node and a [[DocumentEnd]]. A node is a [[Scalar]], an
-  * [[Alias]], or the start of a collection with its content and its end. In a mapping, each key is
-  * followed by its value.
+  * [[Alias]], or a collection: its start event, its nodes and its end event. In a mapping, each key
+  * comes before its value.
   */
 object YamlEvent {
   final val StreamEnd = 0
@@ -18,7 +18,7 @@ object YamlEvent {
   final val Alias = 8
 }
 
-/** How a scalar was written, in [[YamlReader.style]]. */
+/** The styles of a scalar, for [[YamlReader.style]]. */
 object YamlStyle {
   final val Plain = 0
   final val SingleQuoted = 1
@@ -31,7 +31,7 @@ object YamlStyle {
   final val Folded = 4
 }
 
-/** The full names of the standard tags, which are written as `!!str` and so on. */
+/** The full names of the standard tags. For example, [[Str]] is the full name of `!!str`. */
 object YamlTag {
   final val Prefix = "tag:yaml.org,2002:"
   final val Str = "tag:yaml.org,2002:str"
@@ -42,6 +42,6 @@ object YamlTag {
   final val Seq = "tag:yaml.org,2002:seq"
   final val Map = "tag:yaml.org,2002:map"
 
-  /** The tag `!`, which makes a scalar a string whatever its text is. */
+  /** The tag `!`. It makes a scalar a string. */
   final val NonSpecific = "!"
 }

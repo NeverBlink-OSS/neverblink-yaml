@@ -3,7 +3,7 @@
 A YAML 1.2 parser and writer for Scala 3, on JVM, JS and Native. It has no dependencies.
 
 - **Correct:** it passes all 402 cases of the official [yaml-test-suite](https://github.com/yaml/yaml-test-suite), including the 94 that must be refused.
-- **Safe:** there are limits on nesting and on what aliases can stand for. Reading takes time in line with the size of the input. Duplicate keys are an error.
+- **Safe:** there are limits on the nesting depth and on the number of nodes that aliases repeat. Reading takes time in line with the size of the input. Duplicate keys are an error.
 - **Streaming:** it can read from a `Reader` and write to a `Writer`, without the whole text or tree in memory.
 - **As simple as JSON:** a tree has only what JSON has, and mapping keys are strings.
 
@@ -18,7 +18,7 @@ mvn"eu.neverblink.yaml::neverblink-yaml::<version>"
 ```scala
 import eu.neverblink.yaml.*
 
-val schema = Yaml.read(text) // or Yaml.parse(text), which gives an Either
+val schema = Yaml.read(text) // or Yaml.parse(text), which returns an Either
 
 schema("classes")("Person")("abstract").asBoolean // Some(true)
 schema.get("missing")                             // None
@@ -35,7 +35,7 @@ Yaml.read(text, YamlOptions(aliases = true, tags = Set("!template")))
 
 ## Change
 
-Trees don't change. These methods give a new one:
+Trees are immutable. These methods return a new one:
 
 ```scala
 schema + ("name" -> Yaml.string("123")) - "prefixes"
@@ -52,18 +52,38 @@ Yaml.map("name" -> Yaml.string("yes"), "tags" -> Yaml.seq()).write
 // tags: []
 ```
 
-There is one style. Strings are quoted if any parser, also one for YAML 1.1 such as PyYAML, would read them as something else.
+There is one style. A string has quotes if a YAML 1.2 parser or PyYAML would read another type without them. Some YAML 1.1 parsers also read plain `y` and `n` as booleans, and the writer doesn't quote these.
 
 ## Use events
 
-`YamlReader` gives the events of any YAML 1.2 document, without a tree. `YamlWriter` takes events and writes them as they come.
+`YamlReader` reads the events of a document without building a tree. It supports all of YAML 1.2.
+
+```scala
+val reader = YamlReader(text)
+var event = reader.next()
+while (event != YamlEvent.StreamEnd) {
+  if (event == YamlEvent.Scalar) println(s"${reader.line}: ${reader.text}")
+  event = reader.next()
+}
+```
+
+`YamlWriter` writes one document from events. Keys are strings, and there are no aliases.
+
+```scala
+val writer = new YamlWriter(out)
+writer.mappingStart()
+writer.key("name")
+writer.string("yes")
+writer.mappingEnd()
+writer.flush()
+```
 
 ## Things to know
 
 - Types follow YAML 1.2. So `yes` and `on` are strings, and `012` is 12.
-- A closing `]` or `}` may be right below the key, as in formatted JSON. The spec wants it further in, but most parsers read it.
+- A closing `]` or `}` may have the same indentation as its key, as in formatted JSON. The spec requires more indentation, but most parsers accept this too.
 - A block text (`|` or `>`) at the end of a file ends with a line break even if the file doesn't, as the test suite requires. PyYAML doesn't add one.
-- The current line is kept in memory. A large document on one line is not read in parts.
+- The current line is kept in memory, so a large document on one line is in memory completely.
 - An unpaired surrogate is written as U+FFFD.
 
 ## Work on it

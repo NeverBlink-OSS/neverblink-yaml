@@ -7,8 +7,8 @@ import org.scalatest.wordspec.AnyWordSpec
 
 import java.nio.charset.StandardCharsets.UTF_8
 
-/** Reads what the writer writes with PyYAML, a parser of YAML 1.1. The tests are skipped without
-  * Python and PyYAML, unless `REQUIRE_PYYAML` is set.
+/** Reads the output of the writer with PyYAML, a YAML 1.1 parser. The tests are skipped if Python
+  * or PyYAML is missing, unless `REQUIRE_PYYAML` is set.
   */
 class PyYamlSpec extends AnyWordSpec, Matchers {
 
@@ -58,7 +58,9 @@ class PyYamlSpec extends AnyWordSpec, Matchers {
         .pureApply(Gen.Parameters.default, Seed.random())
       val input = ujson.Arr.from(nodes.map(_.write)).render(escapeUnicode = true)
       val output = run(Seq("python3", "-c", script), input).getOrElse(fail("The script failed"))
-      ujson.read(output).arr.zip(nodes).foreach { (read, node) =>
+      val results = ujson.read(output).arr
+      results.size shouldBe nodes.size
+      results.zip(nodes).foreach { (read, node) =>
         withClue(s"${node.write}\n")(read shouldBe toJson(node))
       }
     }

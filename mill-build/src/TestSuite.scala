@@ -1,6 +1,6 @@
 package millbuild
 
-/** Turns the files of yaml-test-suite into Scala source. */
+/** Generates Scala source from the files of yaml-test-suite. */
 object TestSuite {
   def write(suite: os.Path, target: os.Path): Unit = {
     val cases = os.walk(suite).filter(_.last == "in.yaml").map(_ / os.up).sorted

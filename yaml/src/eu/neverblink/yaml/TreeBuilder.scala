@@ -1,7 +1,7 @@
 package eu.neverblink.yaml
 
-/** Builds trees from the events of a reader. It keeps the nodes of all open collections in one
-  * array, and copies those of a collection when it ends.
+/** Builds trees from the events of a reader. One array holds the nodes of all open collections.
+  * When a collection ends, its nodes are copied out of it.
   */
 private[yaml] final class TreeBuilder(reader: YamlReader, options: YamlOptions) {
   import TreeBuilder.*
@@ -22,7 +22,7 @@ private[yaml] final class TreeBuilder(reader: YamlReader, options: YamlOptions) 
 
   private var anchors: java.util.HashMap[String, Anchor] = null
 
-  /** The nodes read so far, with those that aliases stand for. */
+  /** The number of nodes read so far. An alias counts as all nodes of its anchor. */
   private var nodes = 0L
   private var aliasedNodes = 0L
 
@@ -98,8 +98,9 @@ private[yaml] final class TreeBuilder(reader: YamlReader, options: YamlOptions) 
       nodes += 1
       if (Scalars.kindOf(reader.text) == Scalars.Null) fail("A key can't be null")
     } else {
-      if (scalar().kind == YamlKind.Null) fail("A key can't be null")
-      if ((reader.tag ne null) && isCustom(reader.tag)) fail("A key can't have a custom tag")
+      val key = scalar()
+      if (key.tag ne null) fail("A key can't have a custom tag")
+      if (key.kind == YamlKind.Null) fail("A key can't be null")
     }
     addKey(reader.text)
   }
@@ -126,7 +127,7 @@ private[yaml] final class TreeBuilder(reader: YamlReader, options: YamlOptions) 
           case YamlTag.NonSpecific | YamlTag.Str => Scalars.Str
           case YamlTag.Int => checkKind(text, Scalars.Int, "an integer")
           case YamlTag.Float =>
-            if (Scalars.kindOf(text) != Scalars.Int) checkKind(text, Scalars.Float, "a number")
+            if (!Scalars.isDecimalInt(text)) checkKind(text, Scalars.Float, "a decimal number")
             Scalars.Float
           case YamlTag.Bool => checkKind(text, Scalars.Bool, "a boolean")
           case YamlTag.Null => checkKind(text, Scalars.Null, "null")
@@ -134,7 +135,7 @@ private[yaml] final class TreeBuilder(reader: YamlReader, options: YamlOptions) 
           case _ =>
             checkTag(tag)
             custom = tag
-            if (plain) Scalars.kindOf(text) else Scalars.Str
+            Scalars.Str
         }
     val node = Yaml.Scalar.make(text, kind, custom, reader.line, reader.column, reader.width)
     nodes += 1
@@ -146,9 +147,6 @@ private[yaml] final class TreeBuilder(reader: YamlReader, options: YamlOptions) 
     if (Scalars.kindOf(text) != kind) fail(s"Expected $name, because of the tag")
     kind
   }
-
-  private def isCustom(tag: String): Boolean =
-    tag != YamlTag.NonSpecific && !(tag.startsWith(YamlTag.Prefix) && !options.tags(tag))
 
   private def checkTag(tag: String): Unit =
     if (!options.tags(tag)) fail(s"The tag ${YamlError.quote(tag)} is not allowed here")
@@ -164,15 +162,17 @@ private[yaml] final class TreeBuilder(reader: YamlReader, options: YamlOptions) 
     // The name is taken from here on, also in the collection
     frame.anchor = if (reader.anchor eq null) null else newAnchor()
     val tag = reader.tag
-    frame.tag =
-      if (
-        (tag eq null) || tag == YamlTag.NonSpecific ||
-        tag == (if (isMapping) YamlTag.Map else YamlTag.Seq)
-      ) null
-      else {
+    frame.tag = tag match {
+      case null | YamlTag.NonSpecific => null
+      case YamlTag.Map if isMapping => null
+      case YamlTag.Seq if !isMapping => null
+      case YamlTag.Map | YamlTag.Seq | YamlTag.Str | YamlTag.Int | YamlTag.Float | YamlTag.Bool |
+          YamlTag.Null =>
+        fail("The tag doesn't match the value")
+      case _ =>
         checkTag(tag)
         tag
-      }
+    }
     frame.isMapping = isMapping
     frame.values = valueCount
     frame.keys = keyCount
@@ -221,7 +221,9 @@ private[yaml] final class TreeBuilder(reader: YamlReader, options: YamlOptions) 
     addValue(node)
   }
 
-  /** Makes an anchor with the name in the reader. It replaces an earlier one with this name. */
+  /** Creates an anchor with the name in the reader. It replaces an earlier anchor with the same
+    * name.
+    */
   private def newAnchor(): Anchor = {
     if (!options.aliases) fail("Anchors are not allowed here")
     if (anchors eq null) anchors = new java.util.HashMap[String, Anchor]
@@ -230,7 +232,7 @@ private[yaml] final class TreeBuilder(reader: YamlReader, options: YamlOptions) 
     anchor
   }
 
-  /** Fails if the keys from `from` on have a duplicate. */
+  /** Fails if there is a duplicate among the keys from index `from` on. */
   private def checkUnique(from: Int): Unit = {
     val keys = this.keys
     val n = keyCount - from
@@ -288,20 +290,22 @@ private object TreeBuilder {
     var line = 0
     var column = 0
 
-    /** The most levels of collections in this one. */
+    /** The maximum depth of the collections in this one. */
     var height = 0
 
     def addHeight(child: Int): Unit = if (child > height) height = child
   }
 
-  /** An anchor, whose node is null until it is read. */
+  /** An anchor. Its node is null until the node is complete. */
   final class Anchor {
     var node: Yaml = null
 
-    /** The number of nodes, with those that aliases stand for. */
+    /** The number of nodes. An alias counts as all nodes of its anchor. */
     var nodes = 0L
 
-    /** The levels of collections, which is 0 for a scalar. */
+    /** The depth of the collections in the node. It is 0 for a scalar and 1 for an empty
+      * collection.
+      */
     var height = 0
 
     def complete(node: Yaml, nodes: Long, height: Int): Unit = {

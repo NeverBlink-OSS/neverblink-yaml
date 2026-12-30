@@ -2,7 +2,7 @@ package eu.neverblink.yaml
 
 import java.io.Reader
 
-/** Events as text, in the format of yaml-test-suite. */
+/** Converts events to text in the format of yaml-test-suite. */
 object Events {
   def of(reader: YamlReader): String = {
     val sb = new StringBuilder("+STR\n")
@@ -14,7 +14,7 @@ object Events {
     sb.append("-STR\n").toString
   }
 
-  /** The events, or the error. */
+  /** Returns the events as text, or the first error with its position. */
   def orError(reader: YamlReader): String =
     try of(reader)
     catch { case e: YamlError => s"${e.problem} at ${e.line}:${e.column}" }
@@ -37,7 +37,7 @@ object Events {
     }
   }
 
-  /** Gives at most `size` characters at a time. */
+  /** Returns at most `size` characters for each call of `read`. */
   final class Chunks(text: String, size: Int) extends Reader {
     private var pos = 0
 

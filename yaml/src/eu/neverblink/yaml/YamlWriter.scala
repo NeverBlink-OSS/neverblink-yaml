@@ -3,11 +3,10 @@ package eu.neverblink.yaml
 import java.io.Writer
 import scala.annotation.switch
 
-/** Writes YAML to `out` as the events come. Call [[flush]] at the end.
+/** Writes events to `out` as YAML. Call [[flush]] after the last event.
   *
-  * There is one style: collections in blocks, indented by two spaces, and strings plain or in
-  * double quotes. Other YAML parsers, also ones for YAML 1.1 such as PyYAML, read the same data
-  * from it.
+  * Collections are in block style with an indentation of two spaces. Strings are plain, or in
+  * double quotes if they need quotes. PyYAML, which uses YAML 1.1, reads the same data.
   */
 final class YamlWriter(out: Writer, bufferSize: Int = 4 * 1024) extends YamlSink {
   import YamlWriter.*
@@ -21,10 +20,12 @@ final class YamlWriter(out: Writer, bufferSize: Int = 4 * 1024) extends YamlSink
 
   private var indent = 0
 
-  /** Whether `- ` was just written, so an entry goes on the same line. */
+  /** Whether the last text was `- `. The next entry then goes on the same line. */
   private var afterDash = false
 
-  /** A collection that was started, and may turn out to be empty. */
+  /** The type of a collection without entries so far. If it stays empty, it is written as `[]` or
+    * `{}`.
+    */
   private var pending = NoPending
   private var pendingTag: String = null
 
@@ -57,24 +58,24 @@ final class YamlWriter(out: Writer, bufferSize: Int = 4 * 1024) extends YamlSink
       put(tagText(tag))
       put(' ')
     }
-    if (kind == YamlKind.Str) if (Scalars.needsQuotes(text)) doubleQuoted(text) else put(text)
+    if (kind == YamlKind.Str || (tag ne null))
+      if (Scalars.needsQuotes(text)) doubleQuoted(text) else put(text)
     else if (kind == YamlKind.Null) put("null")
     else if (Scalars.kindOf(text) == kind.ordinal)
       put(if (kind == YamlKind.Bool) text else Scalars.portableNumber(text, kind.ordinal))
     else {
       // The text would read back as something else, so its type is written too
-      if (tag eq null)
-        put(kind match {
-          case YamlKind.Int => "!!int "
-          case YamlKind.Float => "!!float "
-          case _ => "!!bool "
-        })
+      put(kind match {
+        case YamlKind.Int => "!!int "
+        case YamlKind.Float => "!!float "
+        case _ => "!!bool "
+      })
       doubleQuoted(text)
     }
     put('\n')
   }
 
-  /** Writes all that was given so far to `out`, and flushes it. */
+  /** Writes the buffered text to `out`, and flushes `out`. */
   def flush(): Unit = {
     flushBuffer()
     out.flush()
@@ -86,7 +87,7 @@ final class YamlWriter(out: Writer, bufferSize: Int = 4 * 1024) extends YamlSink
     pendingTag = tag
   }
 
-  /** Writes the start of a collection that is not empty. */
+  /** Writes the start of the pending collection. Call it before the first entry. */
   private def openPending(): Unit = if (pending != NoPending) {
     if (depth > 0) {
       if (frames(depth - 1)) {
@@ -133,7 +134,7 @@ final class YamlWriter(out: Writer, bufferSize: Int = 4 * 1024) extends YamlSink
       if (depth > 0) indent -= 2
     }
 
-  /** Writes what comes before a value that is on one line. */
+  /** Writes the space or `- ` before a value on the same line. */
   private def valueStart(): Unit = if (depth > 0) {
     if (!frames(depth - 1)) {
       entryStart()
@@ -269,9 +270,11 @@ object YamlWriter {
   private final val PendingMapping = 1
   private final val PendingSequence = 2
 
-  /** The most characters of a key without `?`, from the YAML spec. */
+  /** The maximum number of characters of a key without `?`, from the YAML spec. */
   private final val MaxKey = 1024
 
-  /** A key up to this length is within [[MaxKey]] even if each character needs an escape. */
+  /** A safe length for keys. Such a key is within [[MaxKey]] even if each character needs an
+    * escape.
+    */
   private final val MaxShortKey = (MaxKey - 2) / 6
 }

@@ -2,7 +2,7 @@ package eu.neverblink.yaml
 
 import org.scalacheck.Gen
 
-/** Makes trees and texts that are likely to find errors. */
+/** Generates trees and texts that are likely to find errors. */
 object YamlGen {
   private val parts = Gen.oneOf(
     "a",
@@ -82,10 +82,10 @@ object YamlGen {
   private def texts(most: Int): Gen[String] =
     Gen.choose(0, most).flatMap(Gen.listOfN(_, parts)).map(_.mkString)
 
-  /** Text that looks like YAML, and is often not valid. */
+  /** Texts similar to YAML. Many of them are invalid. */
   val yamlLike: Gen[String] = texts(12)
 
-  /** Strings of the characters that numbers and dates have. */
+  /** Strings with only the characters of numbers and dates. */
   val numberLike: Gen[String] =
     Gen.choose(0, 12).flatMap(Gen.listOfN(_, Gen.oneOf("0123456789-+.:_eExobtTZ aFnf =<~".toSeq)))
       .map(_.mkString)
@@ -104,7 +104,7 @@ object YamlGen {
     1 -> Gen.oneOf(".inf", "-.INF", "0x1F", "0o7", "+1", "1.", "1e5").map(Yaml.Scalar.ofPlain),
   )
 
-  /** Scalars without infinity and NaN, which JSON can't hold. */
+  /** Scalars without infinity and NaN, because JSON doesn't have them. */
   private val simpleScalar: Gen[Yaml] = Gen.frequency(
     6 -> string.map(Yaml.string),
     1 -> Gen.choose(-1000000L, 1000000L).map(Yaml.int(_)),

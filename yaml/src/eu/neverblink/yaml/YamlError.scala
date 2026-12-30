@@ -1,16 +1,16 @@
 package eu.neverblink.yaml
 
-/** A problem in a YAML document, and its place.
+/** A problem in a YAML document, with its position.
   *
   * @param problem
-  *   what is wrong, without the place
+  *   a description without the position
   * @param line
-  *   the line, from 1, or 0 if it is not known
+  *   the line, from 1, or 0 if it is unknown
   * @param column
-  *   the column, from 1, in UTF-16 units, or 0 if it is not known
+  *   the column in UTF-16 units, from 1, or 0 if it is unknown
   * @param source
-  *   the text around the place, on one line, with control characters escaped. It is at most
-  *   [[YamlError.MaxSource]] characters of the input, and empty if the text is not at hand.
+  *   the text around the position, on one line, with escaped control characters. It has at most
+  *   [[YamlError.MaxSource]] characters of the input. It is empty if the text is unavailable.
   */
 final class YamlError private (
     val problem: String,
@@ -20,7 +20,7 @@ final class YamlError private (
     sourceColumn: Int,
 ) extends Exception(null, null, false, false) {
 
-  /** Returns the problem, its place and the text there, with a mark below it. */
+  /** Returns the problem, its position, and the text there with a `^` below the column. */
   override def getMessage: String = {
     val place = if (line > 0) s"$problem at line $line, column $column" else problem
     if (source.isEmpty) place
@@ -30,13 +30,20 @@ final class YamlError private (
 
 object YamlError {
 
-  /** The most characters of the input that a message quotes. */
+  /** The maximum number of input characters in a message. */
   final val MaxSource = 80
 
-  /** @param sourceLine
-    *   the whole line of the input, or an empty string
+  /** Creates an error with an excerpt of the source line.
+    *
+    * @param sourceLine
+    *   the complete line of the input, or an empty string
     */
-  def apply(problem: String, line: Int = 0, column: Int = 0, sourceLine: String = ""): YamlError = {
+  def apply(
+      problem: String,
+      line: Int = 0,
+      column: Int = 0,
+      sourceLine: CharSequence = "",
+  ): YamlError = {
     val at = math.min(math.max(column - 1, 0), sourceLine.length)
     val from = math.max(0, math.min(at - MaxSource / 2, sourceLine.length - MaxSource))
     val until = math.min(sourceLine.length, from + MaxSource)
@@ -52,7 +59,7 @@ object YamlError {
     new YamlError(problem, line, column, sb.toString, mark)
   }
 
-  /** `s` in quotes for a message, cut if it is long. */
+  /** Returns `s` in quotes for a message. Long text is cut. */
   private[yaml] def quote(s: String): String = {
     val sb = new java.lang.StringBuilder("'")
     var i = 0

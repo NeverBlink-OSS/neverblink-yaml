@@ -6,7 +6,9 @@ import org.scalatest.wordspec.AnyWordSpec
 /** Runs the official yaml-test-suite. */
 class TestSuiteSpec extends AnyWordSpec, Matchers {
 
-  /** The expected events, without the marks for flow collections, which the reader doesn't give. */
+  /** Removes the flow collection markers from the expected events, because the reader doesn't
+    * return them.
+    */
   private def expected(test: TestSuiteCase): String =
     test.events.linesIterator.map { line =>
       line.stripLeading.replaceFirst("^\\+SEQ \\[\\]", "+SEQ").replaceFirst(
@@ -73,7 +75,7 @@ class TestSuiteSpec extends AnyWordSpec, Matchers {
     case m: Yaml.Mapping => ujson.Obj.from(m.entries.map((k, v) => k -> toJson(v)))
   }
 
-  /** Splits the JSON of several documents, which only has line breaks between them. */
+  /** Splits a JSON text with several documents. Only line breaks separate them. */
   private def documents(json: String): List[ujson.Value] = {
     val found = List.newBuilder[ujson.Value]
     var rest = json.trim

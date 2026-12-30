@@ -30,7 +30,9 @@ import java.io.{Reader, StringWriter, Writer}
   */
 sealed abstract class Yaml(val tag: String, val line: Int, val column: Int) {
 
-  /** Returns the length of a scalar that is on one line, with its quotes, or 0 for other nodes. */
+  /** Returns the length of a scalar on one line, including its quotes, anchor and tag. Returns 0
+    * for other nodes.
+    */
   def width: Int = 0
 
   /** Describes the node for messages, such as `a string`. */
@@ -38,14 +40,15 @@ sealed abstract class Yaml(val tag: String, val line: Int, val column: Int) {
 
   // ---- Reading ----
 
-  /** Returns the value of `key`, if the node is a mapping that has it. */
+  /** Returns the value of `key`, or `None` if the node isn't a mapping or doesn't have the key. */
   def get(key: String): Option[Yaml] = None
 
-  /** Returns the item at `index`, if the node is a sequence that has it. */
+  /** Returns the item at `index`, or `None` if the node isn't a sequence or doesn't have the index.
+    */
   def get(index: Int): Option[Yaml] = None
 
-  /** Returns the value of `key`. Throws a [[YamlError]] with the place of the node if there is
-    * none.
+  /** Returns the value of `key`. Throws a [[YamlError]] with the position of this node if there is
+    * no value.
     */
   final def apply(key: String): Yaml = this match {
     case m: Yaml.Mapping =>
@@ -55,8 +58,8 @@ sealed abstract class Yaml(val tag: String, val line: Int, val column: Int) {
     case _ => fail(s"Expected a mapping but found $typeName")
   }
 
-  /** Returns the item at `index`. Throws a [[YamlError]] with the place of the node if there is
-    * none.
+  /** Returns the item at `index`. Throws a [[YamlError]] with the position of this node if there is
+    * no item.
     */
   final def apply(index: Int): Yaml = this match {
     case s: Yaml.Sequence =>
@@ -65,20 +68,20 @@ sealed abstract class Yaml(val tag: String, val line: Int, val column: Int) {
     case _ => fail(s"Expected a sequence but found $typeName")
   }
 
-  /** Returns the text of a scalar other than null. A number or boolean gives its text in the
-    * document, such as `1.0`.
+  /** Returns the text of a string, number or boolean. The text is the same as in the document, such
+    * as `1.0`.
     */
   def asString: Option[String] = None
 
   def asBoolean: Option[Boolean] = None
 
-  /** Returns the value of an integer that fits in a `Long`. */
+  /** Returns the value of an integer, or `None` if it doesn't fit in a `Long`. */
   def asLong: Option[Long] = None
 
-  /** Returns the value of an integer that fits in an `Int`. */
+  /** Returns the value of an integer, or `None` if it doesn't fit in an `Int`. */
   final def asInt: Option[Int] = asLong.collect { case n if n.isValidInt => n.toInt }
 
-  /** Returns the nearest `Double` to a number. */
+  /** Returns the `Double` nearest to a number. */
   def asDouble: Option[Double] = None
 
   /** Returns the exact value of a number. Returns `None` for infinity, NaN, and numbers whose
@@ -92,8 +95,8 @@ sealed abstract class Yaml(val tag: String, val line: Int, val column: Int) {
     case _ => false
   }
 
-  /** Follows `path`, which has the keys of mappings and the indexes of sequences. It stops at the
-    * last node that exists.
+  /** Follows `path` to a node. A string in the path is a key of a mapping, and an integer is an
+    * index of a sequence. If a step has no node, the search stops at the last node before it.
     */
   final def at(path: (String | Int)*): Yaml.Found = {
     var node = this
@@ -116,7 +119,9 @@ sealed abstract class Yaml(val tag: String, val line: Int, val column: Int) {
 
   // ---- Editing ----
 
-  /** Returns the mapping with the value of a key set. A new key goes to the end. */
+  /** Returns a copy of the mapping with this entry. It replaces an entry with the same key, or is
+    * added at the end.
+    */
   final def +(entry: (String, Yaml)): Yaml.Mapping = {
     val m = mapping
     val i = m.indexOf(entry._1)
@@ -132,13 +137,13 @@ sealed abstract class Yaml(val tag: String, val line: Int, val column: Int) {
     }
   }
 
-  /** Returns the mapping with the values of these keys set, as with `+` for each. */
+  /** Returns a copy of the mapping with these entries. Each is added as with `+`. */
   final def ++(entries: Iterable[(String, Yaml)]): Yaml.Mapping = {
     val m = mapping
     Yaml.Mapping.from(m.entries ++ entries, tag, line, column, m)
   }
 
-  /** Returns the mapping without `key`. */
+  /** Returns a copy of the mapping without `key`. */
   final def -(key: String): Yaml.Mapping = {
     val m = mapping
     val i = m.indexOf(key)
@@ -154,8 +159,8 @@ sealed abstract class Yaml(val tag: String, val line: Int, val column: Int) {
       )
   }
 
-  /** Returns the mapping with the value of `key` changed by `f`. It is the same if it doesn't have
-    * `key`.
+  /** Returns a copy of the mapping with `f` applied to the value of `key`. Returns the same mapping
+    * if the key is absent.
     */
   final def updated(key: String)(f: Yaml => Yaml): Yaml.Mapping = {
     val m = mapping
@@ -163,8 +168,8 @@ sealed abstract class Yaml(val tag: String, val line: Int, val column: Int) {
     if (i < 0) m else m.withValue(i, f(m.valueAt(i)))
   }
 
-  /** Returns the mapping with `key` renamed, in the same place. It is the same if it doesn't have
-    * `key`. Throws a [[YamlError]] if there is another entry with the new name.
+  /** Returns a copy of the mapping with `key` renamed. The entry keeps its position. Returns the
+    * same mapping if the key is absent. Throws a [[YamlError]] if another entry has the new name.
     */
   final def renameKey(key: String, name: String): Yaml.Mapping = {
     val m = mapping
@@ -178,8 +183,8 @@ sealed abstract class Yaml(val tag: String, val line: Int, val column: Int) {
     }
   }
 
-  /** Returns the node with the one at `path` changed by `f`. Throws a [[YamlError]] if there is
-    * none.
+  /** Returns a copy of the node with `f` applied to the node at `path`. Throws a [[YamlError]] if
+    * there is no node at `path`.
     */
   final def updatedAt(path: (String | Int)*)(f: Yaml => Yaml): Yaml = {
     // The nodes on the path, then each is replaced from the last one up
@@ -217,14 +222,14 @@ sealed abstract class Yaml(val tag: String, val line: Int, val column: Int) {
     out.toString
   }
 
-  /** Writes the node as YAML to `out` and flushes it, but doesn't close it. */
+  /** Writes the node as YAML to `out`, and flushes `out` but doesn't close it. */
   final def write(out: Writer): Unit = {
     val writer = new YamlWriter(out)
     writer.node(this)
     writer.flush()
   }
 
-  /** Returns the start of the node as YAML. Use [[write]] for all of it. */
+  /** Returns the first 1000 characters of the node as YAML. Use [[write]] for the complete text. */
   final override def toString: String = {
     val out = new Yaml.ShortWriter
     try write(out)
@@ -246,31 +251,33 @@ sealed abstract class Yaml(val tag: String, val line: Int, val column: Int) {
 
 object Yaml {
 
-  /** The most digits of a number in [[Yaml.asBigDecimal]], and the largest exponent. */
+  /** The maximum precision and absolute scale that [[Yaml.asBigDecimal]] accepts. */
   final val MaxDigits = 1000
 
   // ---- Parsing ----
 
-  /** Reads one document. An empty one is read as a YAML null. More than one is an error. */
+  /** Reads one document. Empty input gives a YAML null. More than one document is an error. */
   def parse(text: String, options: YamlOptions = YamlOptions.default): Either[YamlError, Yaml] =
     try new Right(read(text, options))
     catch { case e: YamlError => new Left(e) }
 
-  /** Reads a document as [[parse]] does, and throws a [[YamlError]] if it can't. */
+  /** Reads one document as [[parse]] does, but throws a [[YamlError]] on failure. */
   def read(text: String, options: YamlOptions = YamlOptions.default): Yaml =
     single(YamlReader(text, options.maxDepth), options)
 
-  /** Reads a document from `in` a part at a time, without closing it. */
+  /** Reads one document from `in` as [[read]] does. It reads `in` in parts and doesn't close it. */
   def readFrom(in: Reader, options: YamlOptions = YamlOptions.default): Yaml =
     single(YamlReader.from(in, options.maxDepth), options)
 
-  /** Reads a stream of documents. The iterator reads each one when it is asked for it, and throws a
-    * [[YamlError]] if it can't.
+  /** Reads a stream of documents. Each call of `next` on the iterator reads one document, and
+    * throws a [[YamlError]] on failure.
     */
   def readAll(text: String, options: YamlOptions = YamlOptions.default): Iterator[Yaml] =
     all(YamlReader(text, options.maxDepth), options)
 
-  /** Reads a stream of documents from `in` a part at a time, as [[readAll]] does. */
+  /** Reads a stream of documents from `in` as [[readAll]] does. It reads `in` in parts and doesn't
+    * close it.
+    */
   def readAllFrom(in: Reader, options: YamlOptions = YamlOptions.default): Iterator[Yaml] =
     all(YamlReader.from(in, options.maxDepth), options)
 
@@ -291,7 +298,7 @@ object Yaml {
 
   // ---- Making nodes ----
 
-  /** Returns a string, whatever its text is. */
+  /** Returns a string. The type stays a string for a text such as `12`. */
   def string(value: String): Scalar = Scalar.make(nonNull(value), Scalars.Str, null, 0, 0, 0)
 
   def bool(value: Boolean): Scalar =
@@ -325,19 +332,20 @@ object Yaml {
 
   def seq(items: Yaml*): Sequence = Sequence.from(items)
 
-  /** Returns a mapping with the entries in this order. If a key is there twice, the last value is
-    * used.
+  /** Returns a mapping with the entries in this order. A repeated key keeps its first position and
+    * its last value.
     */
   def map(entries: (String, Yaml)*): Mapping = Mapping.from(entries)
 
   // ---- Nodes ----
 
-  /** A string, number, boolean or null.
+  /** A string, number, boolean or null. A scalar with a custom tag is always a string.
+    *
+    * Equality ignores differences such as leading zeros in numbers, so `012` equals `12`. It
+    * doesn't compare values, so `1.0` doesn't equal `1.00`.
     *
     * @param text
-    *   the text of the value, without quotes and escapes. It is the same as in the document.
-    *   Numbers are compared by their digits, so `012` and `12` are equal, and `1.0` and `1.00` are
-    *   not.
+    *   the text of the value as in the document, without quotes and escapes
     */
   final class Scalar private[Yaml] (
       val text: String,
@@ -366,7 +374,8 @@ object Yaml {
     override def asBoolean: Option[Boolean] =
       if (kindOrdinal == Scalars.Bool) Some(isTrue) else None
 
-    /** The text, with one form for numbers that differ only in how they are written. */
+    /** Returns the text to compare. Leading zeros and similar differences in numbers are removed.
+      */
     private[Yaml] def comparedText: String = {
       val isNumber = kindOrdinal == Scalars.Int || kindOrdinal == Scalars.Float
       if (isNumber && Scalars.kindOf(text) == kindOrdinal)
@@ -385,7 +394,7 @@ object Yaml {
 
     override def asDouble: Option[Double] =
       if (kindOrdinal != Scalars.Int && kindOrdinal != Scalars.Float) None
-      else if (radix != 10) asBigDecimal.map(_.toDouble)
+      else if (radix != 10) Some(Scalars.radixToDouble(text))
       else
         text match {
           case ".inf" | ".Inf" | ".INF" | "+.inf" | "+.Inf" | "+.INF" =>
@@ -410,11 +419,7 @@ object Yaml {
           else Some(BigDecimal.exact(value))
         } catch { case _: NumberFormatException => None }
 
-    private def radix: Int =
-      if (text.length < 3 || text.charAt(0) != '0') 10
-      else if (text.charAt(1) == 'x') 16
-      else if (text.charAt(1) == 'o') 8
-      else 10
+    private def radix: Int = Scalars.radix(text)
   }
 
   object Scalar {
@@ -427,10 +432,13 @@ object Yaml {
         line: Int,
         column: Int,
         width: Int,
-    ): Scalar =
-      new Scalar(text, tag, line, column, (if (width > MaxWidth) 0 else width) << 3 | kind)
+    ): Scalar = {
+      // Only the user of a custom tag knows what the text means, so it is kept as it is
+      val actualKind = if (tag eq null) kind else Scalars.Str
+      new Scalar(text, tag, line, column, (if (width > MaxWidth) 0 else width) << 3 | actualKind)
+    }
 
-    /** Returns the scalar that a plain text reads as, such as an integer for `12`. */
+    /** Returns the scalar for a plain text, such as an integer for `12`. */
     def ofPlain(text: String): Scalar = make(text, Scalars.kindOf(text), null, 0, 0, 0)
 
     /** Returns a string with a custom tag, such as `!template`. */
@@ -462,11 +470,11 @@ object Yaml {
 
     override def typeName: String = "a sequence"
 
-    /** Returns the sequence with each item changed by `f`. */
+    /** Returns a copy of the sequence with `f` applied to each item. */
     def map(f: Yaml => Yaml): Sequence =
       new Sequence(valueArray.map(item => nonNull(f(item))), tag, line, column)
 
-    /** Returns the sequence with an item added at the end. */
+    /** Returns a copy of the sequence with `item` added at the end. */
     def :+(item: Yaml): Sequence = {
       val values = java.util.Arrays.copyOf(valueArray, valueArray.length + 1)
       values(valueArray.length) = nonNull(item)
@@ -487,7 +495,7 @@ object Yaml {
     def unapply(node: Sequence): Some[IndexedSeq[Yaml]] = Some(node.items)
   }
 
-  /** A list of entries, each with its own key. */
+  /** A list of entries. All keys are different. */
   final class Mapping private[yaml] (
       private[yaml] val keyArray: Array[String],
       private[yaml] val valueArray: Array[Yaml],
@@ -512,7 +520,7 @@ object Yaml {
     def entries: Iterator[(String, Yaml)] =
       Iterator.tabulate(keyArray.length)(i => (keyArray(i), valueArray(i)))
 
-    /** Calls `f` with each entry, without making pairs of them. */
+    /** Calls `f` with the key and value of each entry. It allocates no pairs. */
     inline def foreachEntry(inline f: (String, Yaml) => Unit): Unit = {
       var i = 0
       while (i < size) {
@@ -524,12 +532,12 @@ object Yaml {
     /** Returns the key of the entry at `index`, which must be in the mapping. */
     def keyAt(index: Int): String = keyArray(index)
 
-    /** Returns the key of the entry at `index` as a string node, which has the place of the key. */
+    /** Returns the key of the entry at `index` as a string node with the position of the key. */
     def keyNode(index: Int): Scalar =
       Scalar.make(keyArray(index), Scalars.Str, null, keyLine(index), keyColumn(index), 0)
 
-    /** Returns the key of the entry at `index` as the scalar that its text reads as, such as an
-      * integer for `12`, with the place of the key. It doesn't tell whether the key was in quotes.
+    /** Returns the key of the entry at `index` as a plain scalar with the position of the key. For
+      * example, the key `12` is an integer, even if it has quotes in the document.
       */
     def plainKeyNode(index: Int): Scalar = {
       val key = keyArray(index)
@@ -545,7 +553,7 @@ object Yaml {
     /** Returns the column of the key at `index`, from 1, or 0 if it was not read from text. */
     def keyColumn(index: Int): Int = if (places eq null) 0 else places(index).toInt
 
-    /** Returns the index of the entry with `key`, or -1. */
+    /** Returns the index of the entry with `key`, or -1 if it is absent. */
     def indexOf(key: String): Int = {
       val keys = keyArray
       if (keys.length <= Keys.Few) {
@@ -571,7 +579,9 @@ object Yaml {
 
     override def typeName: String = "a mapping"
 
-    /** Returns the mapping with each value changed by `f`. */
+    /** Returns a copy of the mapping with `f` applied to each entry. The result of `f` is the new
+      * value.
+      */
     def mapValues(f: (String, Yaml) => Yaml): Mapping = {
       val values = new Array[Yaml](size)
       var i = 0
@@ -582,7 +592,7 @@ object Yaml {
       new Mapping(keyArray, values, places, tag, line, column)
     }
 
-    /** Returns the mapping with only the entries for which `f` is true. */
+    /** Returns a copy of the mapping with only the entries that satisfy `f`. */
     def filter(f: (String, Yaml) => Boolean): Mapping = {
       val kept = keyArray.indices.filter(i => f(keyArray(i), valueArray(i))).toArray
       new Mapping(
@@ -602,13 +612,16 @@ object Yaml {
   object Mapping {
     val empty: Mapping = new Mapping(NoKeys, NoNodes, null, null, 0, 0)
 
-    /** Returns a mapping with the entries in this order. If a key is there twice, it keeps its
-      * first place and has the last value.
+    /** Returns a mapping with the entries in this order. A repeated key keeps its first position
+      * and its last value.
       */
     def from(entries: IterableOnce[(String, Yaml)]): Mapping = from(entries, null, 0, 0, empty)
 
-    /** @param old
-      *   a mapping whose entries come first in `entries`, for the places of the keys
+    /** Returns a mapping with the entries in this order.
+      *
+      * @param old
+      *   a mapping with the first entries of `entries`. The new mapping takes the positions of
+      *   these keys from it.
       */
     private[Yaml] def from(
         entries: IterableOnce[(String, Yaml)],
@@ -633,14 +646,14 @@ object Yaml {
     def unapply(node: Mapping): Some[Iterator[(String, Yaml)]] = Some(node.entries)
   }
 
-  /** The end of a search with [[Yaml.at]].
+  /** The result of [[Yaml.at]].
     *
     * @param node
-    *   the last node on the path that exists
+    *   the last existing node on the path
     * @param steps
-    *   the number of steps of the path that lead to it
+    *   the number of steps from the root to `node`
     * @param isWhole
-    *   whether that is the whole path
+    *   whether `node` is at the end of the path
     */
   final case class Found(node: Yaml, steps: Int, isWhole: Boolean)
 
@@ -717,8 +730,8 @@ object Yaml {
     true
   }
 
-  /** Returns the sum of a hash of each node and the path to it. The order of keys then doesn't
-    * matter.
+  /** Returns the sum of the hashes of all nodes. Each hash includes the path to the node. A sum
+    * doesn't depend on the order of keys.
     */
   private def hash(root: Yaml): Int = {
     val nodes = new java.util.ArrayDeque[Yaml]
@@ -761,7 +774,7 @@ object Yaml {
     h ^ (h >>> 15)
   }
 
-  /** Takes up to 1000 characters. */
+  /** Keeps the first 1000 characters and ignores the others. */
   private final class ShortWriter extends Writer {
     private val sb = new java.lang.StringBuilder
 

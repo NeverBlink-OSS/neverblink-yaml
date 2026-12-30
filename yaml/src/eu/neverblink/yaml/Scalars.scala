@@ -2,7 +2,7 @@ package eu.neverblink.yaml
 
 import scala.annotation.switch
 
-/** The rules for the text of scalars, which the reader and the writer share. */
+/** Rules for the text of scalars. The reader and the writer share them. */
 private[yaml] object Scalars {
   // The ordinals of YamlKind
   final val Null = 0
@@ -57,7 +57,9 @@ private[yaml] object Scalars {
     Str
   }
 
-  /** Returns whether `s` is an infinity, or not a number, after its sign, which ends at `from`. */
+  /** Returns whether the text after the sign is an infinity or NaN. `from` is the index after the
+    * sign.
+    */
   private def isSpecialFloat(s: String, from: Int): Boolean =
     s.length - from == 4 && {
       val word = s.substring(from + 1)
@@ -65,9 +67,8 @@ private[yaml] object Scalars {
       from == 0 && (word == "nan" || word == "NaN" || word == "NAN")
     }
 
-  /** Returns the number `s`, whose kind is `kind`, in a form that YAML 1.1 reads as the same value.
-    * There, `012` and `0o17` are other values, and a float needs a point and the sign of its
-    * exponent. Returns `s` if it is in such a form.
+  /** Returns the number `s` in a form that has the same value in YAML 1.1 and 1.2. In YAML 1.1,
+    * `012` is octal, `0o17` is a string, and a float needs a decimal point and a signed exponent.
     */
   def portableNumber(s: String, kind: Int): String = {
     val from = if (s.charAt(0) == '+' || s.charAt(0) == '-') 1 else 0
@@ -101,6 +102,36 @@ private[yaml] object Scalars {
         sb.toString
       }
     }
+  }
+
+  def isDecimalInt(s: String): Boolean = kindOf(s) == Int && radix(s) == 10
+
+  /** Returns the base of the integer `s`, or 10 for a float. */
+  def radix(s: String): Int =
+    if (s.length < 3 || s.charAt(0) != '0') 10
+    else if (s.charAt(1) == 'x') 16
+    else if (s.charAt(1) == 'o') 8
+    else 10
+
+  /** Returns the nearest `Double` to a hexadecimal or octal integer, in linear time. */
+  def radixToDouble(s: String): Double = {
+    val bitsPerDigit = if (radix(s) == 16) 4 else 3
+    var i = 2
+    while (i < s.length && s.charAt(i) == '0') i += 1
+    // The first digits are exact. The others only matter for the size, and for whether the value is
+    // above the middle between two doubles, which the last bit then records.
+    var bits = 0L
+    while (i < s.length && bits >>> 58 == 0) {
+      bits = bits << bitsPerDigit | Character.digit(s.charAt(i), 16)
+      i += 1
+    }
+    val shift = (s.length - i).toLong * bitsPerDigit
+    while (i < s.length && (bits & 1) == 0) {
+      if (s.charAt(i) != '0') bits |= 1
+      i += 1
+    }
+    if (shift > 1023) Double.PositiveInfinity
+    else bits.toDouble * java.lang.Double.longBitsToDouble((shift + 1023) << 52)
   }
 
   private def octalToHex(s: String): String = {
@@ -139,8 +170,8 @@ private[yaml] object Scalars {
 
   // ---- Writing ----
 
-  /** Returns whether the string `s` needs quotes in block style. It does if it would read back as
-    * other than the same string, in YAML 1.2 or in YAML 1.1, which PyYAML and others still read.
+  /** Returns whether the string `s` needs quotes in block style. Without them, a parser of YAML 1.2
+    * or 1.1 would read another type or text.
     */
   def needsQuotes(s: String): Boolean = {
     val length = s.length
@@ -178,13 +209,13 @@ private[yaml] object Scalars {
     previous == ' ' || previous == ':'
   }
 
-  /** Returns whether the surrogate at `i` is a part of a pair. */
+  /** Returns whether the surrogate at `i` belongs to a pair. */
   def isPair(s: String, i: Int): Boolean =
     if (Character.isHighSurrogate(s.charAt(i)))
       i + 1 < s.length && Character.isLowSurrogate(s.charAt(i + 1))
     else i > 0 && Character.isHighSurrogate(s.charAt(i - 1))
 
-  /** Returns whether `s` starts as a document marker does. */
+  /** Returns whether `s` starts with `---` or `...` as a document marker does. */
   private def isMarker(s: String): Boolean = {
     val c = s.charAt(0)
     s.length >= 3 && s.charAt(1) == c && s.charAt(2) == c && (s.length == 3 || s.charAt(3) <= ' ')
@@ -198,8 +229,8 @@ private[yaml] object Scalars {
     case _ => false
   }
 
-  /** Returns whether `s` is a number or a date in YAML 1.1 or 1.2. It is also true for some texts
-    * that only look like one, such as `12:99`.
+  /** Returns whether `s` is a number or a date in YAML 1.1 or 1.2. It also returns true for some
+    * similar texts, such as `12:99`.
     */
   private def isNumberLike(s: String): Boolean = numberKind(s) != Str || isYaml11Number(s)
 
@@ -254,8 +285,8 @@ private[yaml] object Scalars {
       i == s.length
     }
 
-  /** Returns whether `c` can be written without an escape. PyYAML takes U+2028 and U+2029 for line
-    * breaks, and U+0085 is one in YAML 1.1.
+  /** Returns whether `c` can be written without an escape. U+0085, U+2028 and U+2029 can't, because
+    * they are line breaks in YAML 1.1.
     */
   def isPrintable(c: Char): Boolean =
     c >= ' ' && c < '\u007F' ||

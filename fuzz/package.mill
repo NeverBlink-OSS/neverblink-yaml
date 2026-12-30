@@ -4,7 +4,9 @@ import mill.*
 import mill.scalalib.*
 import millbuild.*
 
-/** Coverage-guided fuzzing with Jazzer: `./mill fuzz.fuzz 60` runs for 60 seconds. */
+/** Fuzzes the library with Jazzer. For example, `./mill fuzz.fuzz --seconds 60` runs for 60
+  * seconds.
+  */
 object `package` extends InternalModule {
   def moduleDeps = Seq(build.yaml.jvm)
 
@@ -15,15 +17,16 @@ object `package` extends InternalModule {
 
   private def testSuite = Task.Source(mill.api.BuildCtx.workspaceRoot / "yaml" / "test" / "yaml-test-suite")
 
-  /** The inputs of the official test suite, to start from. */
+  /** Copies the YAML and JSON inputs of the official test suite. Fuzzing starts with them. */
   def seeds = Task {
     os.walk(testSuite().path).filter(p => p.last == "in.yaml" || p.last == "in.json")
       .zipWithIndex.foreach((p, i) => os.copy(p, Task.dest / s"$i"))
     PathRef(Task.dest)
   }
 
-  /** Runs for a number of seconds. Input that fails is left in `out/fuzz/fuzz.dest`, as files named
-    * `crash-*`. The inputs found so far are kept between runs in `corpus` there.
+  /** Runs Jazzer for `seconds` seconds. It saves failing inputs as `crash-*` files in
+    * `out/fuzz/fuzz.dest`. The next run starts with the inputs that this run saves in
+    * `out/fuzz/fuzz.dest/corpus`.
     */
   def fuzz(seconds: Int = 60) = Task.Command(persistent = true) {
     val corpus = Task.dest / "corpus"

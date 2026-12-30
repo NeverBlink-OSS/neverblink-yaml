@@ -1,6 +1,6 @@
 package eu.neverblink.yaml
 
-/** Takes a YAML document as events. In a mapping, [[key]] comes before each value. */
+/** Receives a YAML document as events. In a mapping, call [[key]] before each value. */
 trait YamlSink {
   def mappingStart(tag: String = null): Unit
   def mappingEnd(): Unit
@@ -8,16 +8,18 @@ trait YamlSink {
   def sequenceEnd(): Unit
   def key(name: String): Unit
 
-  /** @param text
+  /** Adds a scalar.
+    *
+    * @param text
     *   the text of the value
     * @param kind
-    *   its type
+    *   the type of the value. It is ignored if there is a custom tag, and the value is a string.
     * @param tag
-    *   its custom tag, such as `!template`, or null
+    *   a custom tag such as `!template`, or null
     */
   def scalar(text: String, kind: YamlKind, tag: String = null): Unit
 
-  /** Takes a string, or a null node if `value` is null. */
+  /** Adds a string, or a YAML null if `value` is null. */
   final def string(value: String): Unit =
     if (value eq null) nullValue() else scalar(value, YamlKind.Str)
 
@@ -27,7 +29,7 @@ trait YamlSink {
 
   final def nullValue(): Unit = scalar("null", YamlKind.Null)
 
-  /** Gives the events of a whole node. */
+  /** Adds a complete node. */
   final def node(root: Yaml): Unit = {
     // The open collections and the next child of each. No recursion, as a tree made in code can be
     // deeper than the stack.

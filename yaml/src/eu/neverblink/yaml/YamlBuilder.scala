@@ -1,6 +1,6 @@
 package eu.neverblink.yaml
 
-/** Makes the tree of the events it is given, which must be one whole node. */
+/** Builds a tree from events. The events must form one complete node. */
 final class YamlBuilder extends YamlSink {
   import YamlBuilder.Open
 
@@ -15,7 +15,7 @@ final class YamlBuilder extends YamlSink {
 
   override def sequenceEnd(): Unit = end(isMapping = false)
 
-  /** Sets the key of the next value. A repeated key has its first place and its last value. */
+  /** Sets the next mapping key. A repeated key keeps its first position and its last value. */
   override def key(name: String): Unit = {
     val top = open.peek
     if ((top eq null) || !top.isMapping || (top.key ne null))
@@ -27,10 +27,9 @@ final class YamlBuilder extends YamlSink {
   override def scalar(text: String, kind: YamlKind, tag: String = null): Unit =
     add(Yaml.Scalar.make(text, kind.ordinal, tag, 0, 0, 0))
 
-  /** Returns the node of the events so far. Throws an exception if they don't make one whole node.
-    */
+  /** Returns the tree. Throws an exception if the events don't form one complete node. */
   def result(): Yaml = {
-    if ((root eq null) || !open.isEmpty) throw new IllegalStateException("The node is not whole")
+    if ((root eq null) || !open.isEmpty) throw new IllegalStateException("The node is not complete")
     root
   }
 
@@ -44,7 +43,7 @@ final class YamlBuilder extends YamlSink {
   private def add(node: Yaml): Unit = {
     val top = open.peek
     if (top eq null) {
-      if (root ne null) throw new IllegalStateException("There already is a whole node")
+      if (root ne null) throw new IllegalStateException("There already is a complete node")
       root = node
     } else if (top.isMapping) {
       if (top.key eq null) throw new IllegalStateException("Expected a key before the value")

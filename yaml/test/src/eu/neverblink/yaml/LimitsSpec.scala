@@ -3,14 +3,16 @@ package eu.neverblink.yaml
 import org.scalatest.matchers.should.Matchers
 import org.scalatest.wordspec.AnyWordSpec
 
-/** Input that is made to use up memory, time or the stack. */
+/** Tests input that tries to use up memory, time or the stack. */
 class LimitsSpec extends AnyWordSpec, Matchers {
   private val deep = YamlOptions(maxDepth = Int.MaxValue - 1)
 
   private def problem(text: String, options: YamlOptions = YamlOptions.default): String =
     Yaml.parse(text, options).fold(_.problem, _ => "")
 
-  /** `levels` lists of ten items. Each list after the first has ten aliases of the one before. */
+  /** Returns a document with `levels` lists of ten items. Each list after the first has ten aliases
+    * of the previous list.
+    */
   private def nestedAliases(levels: Int): String = {
     val first = Seq.fill(10)("lol").mkString("l0: &a0 [", ",", "]")
     val rest =
@@ -18,7 +20,7 @@ class LimitsSpec extends AnyWordSpec, Matchers {
     (first +: rest).mkString("\n")
   }
 
-  /** Different keys with the same hash code. */
+  /** Returns different keys with the same hash code. */
   private def sameHash(n: Int): Seq[String] =
     (0 until n).map(i => (0 until 17).map(b => if ((i >> b & 1) == 0) "Aa" else "BB").mkString)
 
@@ -83,7 +85,7 @@ class LimitsSpec extends AnyWordSpec, Matchers {
         "literal end" -> ("|+\n x\n" + "\n" * n),
         "flow keys in a line" -> ("[" + "[], " * n + "[a]: x]"),
         "nested flow keys" -> ("[" + ("[" * 200 + "]" * 200 + ", ") * (n / 400) + "[a]: x]"),
-        "brackets and spaces" -> ("[a" + "]  " * n),
+        "brackets and spaces" -> ("[" + "[a]  , " * n + "[a]  : x]"),
         "quotes in flow keys" -> ("[" + "[\"a\"], " * (n / 4) + "{}: x]"),
         "tags" -> ("%TAG !b! b\n---\n" + "- !b!c x\n" * (n / 4)),
         "anchors" -> (0 until n / 4).map(i => s"- &a$i x\n- *a$i\n").mkString,
@@ -94,11 +96,19 @@ class LimitsSpec extends AnyWordSpec, Matchers {
         "documents" -> "--- a\n" * n,
         "document ends" -> "...\n" * n,
       )
+      // These errors are at the end of the input
+      val errors = Map(
+        "flow keys in a line" -> "A key can't be a sequence",
+        "nested flow keys" -> "A key can't be a sequence",
+        "quotes in flow keys" -> "A key can't be a mapping",
+        "brackets and spaces" -> "A key can't be a sequence",
+        "a duplicate at the end" -> s"The key '${sameHash(9).last}' is already on line 9",
+      )
       for ((name, text) <- inputs) {
         val start = System.nanoTime
         for (input <- Seq(text, text.replace("\n", "\r\n")))
           if (name == "documents") Yaml.readAll(input, aliases).size shouldBe n
-          else Yaml.parse(input, aliases)
+          else withClue(s"$name: ")(problem(input, aliases) shouldBe errors.getOrElse(name, ""))
         val seconds = (System.nanoTime - start) / 1e9
         withClue(s"$name: ")(seconds should be < 10.0)
       }
@@ -131,6 +141,16 @@ class LimitsSpec extends AnyWordSpec, Matchers {
       problem(s"${emoji * 1024}: 1") shouldBe ""
       problem(s"[${emoji * 1024}: 1]") shouldBe ""
       problem(s"${emoji * 1025}: 1") shouldBe "A key without '?' has more than 1024 characters"
+      // The anchor is a part of the key
+      def isRead(text: String) =
+        try {
+          Events.of(YamlReader(text))
+          true
+        } catch { case _: YamlError => false }
+      for ((start, end) <- Seq("" -> "", "[" -> "]"); key <- Seq("[]", "x")) {
+        isRead(s"$start&${"a" * (1022 - key.length)} $key: 1$end") shouldBe true
+        isRead(s"$start&${"a" * (1023 - key.length)} $key: 1$end") shouldBe false
+      }
     }
   }
 

@@ -1,11 +1,14 @@
 package eu.neverblink.yaml
 
-/** Finds keys in an array with a hash table. If too many keys collide, it uses the sorted keys and
-  * a binary search, so that lookups are also fast for keys that were chosen to collide.
+/** Finds keys in an array with a hash table. If too many keys collide, it uses a binary search on
+  * the sorted keys instead. An attacker can choose keys that collide, and lookups must stay fast
+  * then.
   */
 private[yaml] final class Keys private (table: Array[Int], sorted: Array[Int]) {
 
-  /** Returns the index of `key` in `keys`, the array that this was made for, or -1. */
+  /** Returns the index of `key` in `keys`, or -1 if it is absent. `keys` must be the array that was
+    * given to `Keys.apply`.
+    */
   def find(keys: Array[String], key: String): Int =
     if (table ne null) {
       val mask = table.length - 1
@@ -31,7 +34,7 @@ private[yaml] final class Keys private (table: Array[Int], sorted: Array[Int]) {
 
 private[yaml] object Keys {
 
-  /** Up to this many keys, comparing with each one is faster. */
+  /** The maximum number of keys for which comparing with each key is faster than a hash table. */
   final val Few = 8
 
   def apply(keys: Array[String]): Keys = {
@@ -41,17 +44,18 @@ private[yaml] object Keys {
     else new Keys(table, null)
   }
 
-  /** Returned by [[fill]] if there are no duplicates. */
+  /** Returned by [[fill]] if all keys are different. */
   final val Unique = -1
 
-  /** Returned by [[fill]] if the hash codes of the keys are not of use. */
+  /** Returned by [[fill]] if too many keys collide. */
   final val TooSlow = -2
 
-  /** Returns the size of the table for `n` keys, a power of two. */
+  /** Returns the size of the table for `n` keys. It is a power of two. */
   def tableSize(n: Int): Int = Integer.highestOneBit(math.max(n, 2) * 2 - 1) << 1
 
-  /** Puts the keys from `from` to `until` into `table`, as their distance from `from` plus one.
-    * Returns the index of a key that is there twice, or [[Unique]] or [[TooSlow]].
+  /** Fills `table` with the keys from `from` to `until`. An entry is the offset of the key from
+    * `from`, plus one, and 0 is a free slot. Returns the index of a repeated key, [[Unique]] or
+    * [[TooSlow]].
     */
   def fill(keys: Array[String], from: Int, until: Int, table: Array[Int], size: Int): Int = {
     val mask = size - 1
@@ -73,7 +77,7 @@ private[yaml] object Keys {
     Unique
   }
 
-  /** Returns the distances of the keys from `from`, in the order of the keys. */
+  /** Returns the offsets of the keys from `from`, sorted by key. */
   def sort(keys: Array[String], from: Int, until: Int): Array[Int] = {
     val order = Array.tabulate[Integer](until - from)(i => i)
     java.util.Arrays.sort(

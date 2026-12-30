@@ -8,7 +8,7 @@ import java.io.{Reader, StringReader}
 import java.nio.charset.StandardCharsets.UTF_8
 import scala.jdk.CollectionConverters.*
 
-/** Called by Jazzer with each input. Anything it throws is a failure. */
+/** Checks the library with inputs from Jazzer. An exception is a failure. */
 object YamlFuzzer {
   private val options = YamlOptions(aliases = true, tags = Set("!t"), maxAliasedNodes = 10000)
 
@@ -20,7 +20,7 @@ object YamlFuzzer {
     checkJson(text)
   }
 
-  /** The events don't depend on how the input is split. */
+  /** Checks that the events don't depend on how the input is split. */
   private def checkChunks(text: String, size: Int): Unit = {
     val whole = YamlReader(text)
     val split = YamlReader.from(new Chunks(new StringReader(text), size))
@@ -31,6 +31,7 @@ object YamlFuzzer {
       if (event == Failed) return
       check(
         whole.text == split.text && whole.tag == split.tag && whole.anchor == split.anchor &&
+          whole.style == split.style && whole.explicit == split.explicit &&
           whole.line == split.line && whole.column == split.column && whole.width == split.width,
         "The details of an event differ",
       )
@@ -58,7 +59,7 @@ object YamlFuzzer {
     check(Yaml.read(node.write) == node, "A string reads back as another one")
   }
 
-  /** What is JSON is also YAML, with the same data. */
+  /** Checks that a JSON text is also YAML with the same data. */
   private def checkJson(text: String): Unit = parseJson(text).foreach { json =>
     Yaml.parse(text) match {
       case Right(node) => check(isSame(node, json), "JSON has other data as YAML")
@@ -97,7 +98,7 @@ object YamlFuzzer {
       node match {
         case m: Yaml.Mapping =>
           m.size == json.size &&
-          json.fields.asScala.forall(e => m.get(e.getKey).exists(isSame(_, e.getValue)))
+          json.properties.asScala.forall(e => m.get(e.getKey).exists(isSame(_, e.getValue)))
         case _ => false
       }
   }

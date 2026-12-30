@@ -19,7 +19,7 @@ import scala.compiletime.uninitialized
 @Fork(1)
 class YamlBench {
 
-  /** The YAML file to read, or empty for a made-up one. */
+  /** The path of a YAML file. If it is empty, the benchmark generates a document. */
   @Param(Array(""))
   var file: String = uninitialized
 

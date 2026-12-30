@@ -1,18 +1,19 @@
 package eu.neverblink.yaml
 
-/** What [[Yaml.parse]] accepts. The default is YAML that holds only what JSON can.
+/** Configures [[Yaml.parse]]. By default, a document can only have the same data as JSON.
   *
   * @param aliases
-  *   whether to allow anchors and aliases. An alias stands for the same node as its anchor.
+  *   whether to allow anchors and aliases. The tree has the same node for an alias and its anchor.
   * @param tags
-  *   which custom tags to allow, such as `Set("!template")`, or `_ => true` for all. They are given
-  *   by their full names, so `!!binary` is `tag:yaml.org,2002:binary`. The node then has it as its
-  *   [[Yaml.tag]].
+  *   returns whether to allow a custom tag. For example, `Set("!template")` allows one tag, and
+  *   `_ => true` allows all. It gets the full name of a tag, which is `tag:yaml.org,2002:binary`
+  *   for `!!binary`. The tag of a node is in [[Yaml.tag]].
   * @param maxDepth
-  *   the most levels that collections may be nested in
+  *   the maximum nesting depth of collections
   * @param maxAliasedNodes
-  *   the most nodes that all aliases of a document may stand for. Without a limit, a small document
-  *   could stand for billions of nodes.
+  *   the maximum total number of nodes that the aliases of one document repeat. Without this limit,
+  *   a small document could expand to billions of nodes. The limit doesn't include the length of
+  *   texts.
   */
 final case class YamlOptions(
     aliases: Boolean = false,
