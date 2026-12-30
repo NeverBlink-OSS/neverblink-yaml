@@ -213,8 +213,17 @@ class YamlSpec extends AnyWordSpec, Matchers {
         problem(text, options) shouldBe "The tag doesn't match the value at 1:1"
     }
 
+    "give the line of the end" in {
+      for ((text, line) <- Seq("a\n" -> 2, "|\n  x\n" -> 3, "|\n  x" -> 3, "'a'\n\n" -> 3)) {
+        val reader = YamlReader(text)
+        while (reader.next() != YamlEvent.StreamEnd) {}
+        withClue(s"$text: ")(reader.line shouldBe line)
+      }
+    }
+
     "find the end of a collection that is a key" in {
       Yaml.read("[? \"] : value\" : x]") shouldBe Yaml.read("[{'] : value': x}]")
+      Events.of(YamlReader("[!<!x]> a]: b")) should include("+SEQ\n=VAL <!x]> :a\n-SEQ\n=VAL :b")
       problem("[[? \"] : value\" : x]: y]") shouldBe "A key can't be a sequence at 1:2"
     }
 
@@ -241,17 +250,22 @@ class YamlSpec extends AnyWordSpec, Matchers {
     }
 
     "return a document that ends with '...' without reading more" in {
-      // Fails if it is read to its end, as a stream that stays open would block there
-      val open = new java.io.Reader {
-        private val text = new java.io.StringReader("--- a\n...\n")
+      // This reader fails at the end of the text. A stream that stays open would block there.
+      final class Open(text: String) extends java.io.Reader {
+        private val in = new java.io.StringReader(text)
         override def read(chars: Array[Char], from: Int, length: Int): Int = {
-          val n = text.read(chars, from, length)
-          if (n < 0) fail("Read more than the first document")
+          val n = in.read(chars, from, length)
+          if (n < 0) fail("Read more than the documents")
           n
         }
         override def close(): Unit = ()
       }
-      Yaml.readAllFrom(open).next() shouldBe Yaml.string("a")
+      for (lineBreak <- Seq("\n", "\r", "\r\n")) {
+        val text = "--- a\n...\n--- |\n b\n...\n".replace("\n", lineBreak)
+        val documents = Yaml.readAllFrom(new Open(text))
+        documents.next() shouldBe Yaml.string("a")
+        documents.next() shouldBe Yaml.string("b\n")
+      }
       val broken = Yaml.readAll("a\n...\n\u0000")
       broken.next() shouldBe Yaml.string("a")
       a[YamlError] should be thrownBy broken.next()
@@ -389,7 +403,7 @@ class YamlSpec extends AnyWordSpec, Matchers {
       Yaml.read("0x" + "0" * 2000 + "1").asDouble shouldBe Some(1.0)
       Yaml.read("0x1" + "0" * 256).asDouble shouldBe Some(Double.PositiveInfinity)
       Yaml.read("0x" + "f" * 100000).asDouble shouldBe Some(Double.PositiveInfinity)
-      // The first two are in the middle between two doubles, and the next one is just above
+      // The first two are ties between two doubles, and the third is just above a tie
       for (
         digits <- Seq("20000000000001", "20000000000003", "20000000000001" + "0" * 40 + "1", "0") ++
           Seq("fffffffffffff8", "fffffffffffff7ff", "f" * 255, "7" * 200)

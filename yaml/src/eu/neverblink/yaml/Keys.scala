@@ -59,7 +59,7 @@ private[yaml] object Keys {
     */
   def fill(keys: Array[String], from: Int, until: Int, table: Array[Int], size: Int): Int = {
     val mask = size - 1
-    // With good hash codes there are fewer steps than keys
+    // Keys that weren't chosen to collide need fewer steps than this
     var steps = (until - from) * 4L + 64
     var i = from
     while (i < until) {

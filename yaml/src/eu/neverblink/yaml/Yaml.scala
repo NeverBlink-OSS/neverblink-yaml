@@ -187,7 +187,7 @@ sealed abstract class Yaml(val tag: String, val line: Int, val column: Int) {
     * there is no node at `path`.
     */
   final def updatedAt(path: (String | Int)*)(f: Yaml => Yaml): Yaml = {
-    // The nodes on the path, then each is replaced from the last one up
+    // Find the nodes on the path, then replace each one, starting with the last
     val nodes = path.scanLeft(this)((node, step) =>
       step match {
         case key: String => node(key)
@@ -239,7 +239,7 @@ sealed abstract class Yaml(val tag: String, val line: Int, val column: Int) {
 
   // ---- Equality ----
 
-  // These use no recursion, as a tree made in code can be deeper than the stack
+  // These methods aren't recursive, because a tree from code can be too deep for the stack
 
   final override def equals(other: Any): Boolean = other match {
     case that: Yaml => (this eq that) || Yaml.areEqual(this, that)
@@ -352,7 +352,7 @@ object Yaml {
       tag: String,
       line: Int,
       column: Int,
-      // The width, and the kind in the last three bits, so that a node takes 32 bytes
+      // The width, with the kind in the last three bits. This keeps the size of a node at 32 bytes.
       packed: Int,
   ) extends Yaml(tag, line, column) {
     def kind: YamlKind = YamlKind.of(kindOrdinal)
@@ -433,7 +433,7 @@ object Yaml {
         column: Int,
         width: Int,
     ): Scalar = {
-      // Only the user of a custom tag knows what the text means, so it is kept as it is
+      // The meaning of the text depends on the custom tag, so don't treat it as a number
       val actualKind = if (tag eq null) kind else Scalars.Str
       new Scalar(text, tag, line, column, (if (width > MaxWidth) 0 else width) << 3 | actualKind)
     }
@@ -499,14 +499,16 @@ object Yaml {
   final class Mapping private[yaml] (
       private[yaml] val keyArray: Array[String],
       private[yaml] val valueArray: Array[Yaml],
-      // The line of each key, and its column in the lower half. Null if there are none.
+      // The position of each key: the line in the upper half and the column in the lower half. It
+      // is null if the keys have no positions.
       private[yaml] val places: Array[Long],
       tag: String,
       line: Int,
       column: Int,
   ) extends Yaml(tag, line, column) {
 
-    // Made on the first search in a large mapping. Threads may make it twice.
+    // Created on the first search in a large mapping. Two threads may both create it, which is
+    // safe.
     private var index: Keys = null
 
     def size: Int = keyArray.length

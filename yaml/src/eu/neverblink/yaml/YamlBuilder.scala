@@ -24,8 +24,10 @@ final class YamlBuilder extends YamlSink {
     top.key = name
   }
 
-  override def scalar(text: String, kind: YamlKind, tag: String = null): Unit =
+  override def scalar(text: String, kind: YamlKind, tag: String = null): Unit = {
+    if (tag eq null) Scalars.requireValid(text, kind)
     add(Yaml.Scalar.make(text, kind.ordinal, tag, 0, 0, 0))
+  }
 
   /** Returns the tree. Throws an exception if the events don't form one complete node. */
   def result(): Yaml = {

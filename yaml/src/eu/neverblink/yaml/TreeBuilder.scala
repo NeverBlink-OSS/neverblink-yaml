@@ -9,7 +9,7 @@ private[yaml] final class TreeBuilder(reader: YamlReader, options: YamlOptions) 
   private var values = new Array[Yaml](32)
   private var valueCount = 0
 
-  // The keys of the open mappings, with the place of each
+  // The keys of the open mappings, and their positions
   private var keys = new Array[String](32)
   private var places = new Array[Long](32)
   private var keyCount = 0
@@ -94,7 +94,7 @@ private[yaml] final class TreeBuilder(reader: YamlReader, options: YamlOptions) 
     if (isPlain && reader.text == "<<")
       fail("Merge keys are not supported. Quote '<<' to use it as a key")
     if (isPlain && (reader.anchor eq null)) {
-      // The usual key, which needs no node
+      // Most keys are plain and need no node
       nodes += 1
       if (Scalars.kindOf(reader.text) == Scalars.Null) fail("A key can't be null")
     } else {
@@ -127,8 +127,7 @@ private[yaml] final class TreeBuilder(reader: YamlReader, options: YamlOptions) 
           case YamlTag.NonSpecific | YamlTag.Str => Scalars.Str
           case YamlTag.Int => checkKind(text, Scalars.Int, "an integer")
           case YamlTag.Float =>
-            if (!Scalars.isDecimalInt(text)) checkKind(text, Scalars.Float, "a decimal number")
-            Scalars.Float
+            checkKind(text, Scalars.Float, "a decimal number")
           case YamlTag.Bool => checkKind(text, Scalars.Bool, "a boolean")
           case YamlTag.Null => checkKind(text, Scalars.Null, "null")
           case YamlTag.Seq | YamlTag.Map => fail("The tag doesn't match the value")
@@ -144,7 +143,7 @@ private[yaml] final class TreeBuilder(reader: YamlReader, options: YamlOptions) 
   }
 
   private def checkKind(text: String, kind: Int, name: String): Int = {
-    if (Scalars.kindOf(text) != kind) fail(s"Expected $name, because of the tag")
+    if (!Scalars.isValid(text, kind)) fail(s"Expected $name, because of the tag")
     kind
   }
 
@@ -159,7 +158,7 @@ private[yaml] final class TreeBuilder(reader: YamlReader, options: YamlOptions) 
       frames(depth) = frame
     }
     depth += 1
-    // The name is taken from here on, also in the collection
+    // The new anchor replaces an earlier one with the same name, even inside of this collection
     frame.anchor = if (reader.anchor eq null) null else newAnchor()
     val tag = reader.tag
     frame.tag = tag match {
@@ -209,7 +208,7 @@ private[yaml] final class TreeBuilder(reader: YamlReader, options: YamlOptions) 
         keyCount = frame.keys
         node
       } else new Yaml.Sequence(children, frame.tag, frame.line, frame.column)
-    // The arrays are used for the next documents too, and must not hold this one
+    // Clear the used part, so that the array doesn't keep earlier documents in memory
     java.util.Arrays.fill(values.asInstanceOf[Array[AnyRef]], from, valueCount, null)
     valueCount = from
     val height = frame.height + 1

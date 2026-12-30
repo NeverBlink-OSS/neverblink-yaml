@@ -90,7 +90,7 @@ object YamlGen {
     Gen.choose(0, 12).flatMap(Gen.listOfN(_, Gen.oneOf("0123456789-+.:_eExobtTZ aFnf =<~".toSeq)))
       .map(_.mkString)
 
-  // The writer replaces half of a surrogate pair, so it wouldn't read back the same
+  // The writer replaces unpaired surrogates, so they wouldn't read back the same
   private val string: Gen[String] =
     Gen.oneOf(texts(4), numberLike).map(_.filterNot(Character.isSurrogate) + "\uD83D\uDE00")
       .flatMap(s => Gen.oneOf(s, s.dropRight(2)))

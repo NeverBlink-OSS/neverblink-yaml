@@ -208,17 +208,6 @@ class WriterSpec extends AnyWordSpec, Matchers, ScalaCheckPropertyChecks {
       Yaml.string("\uDE00\uD83D\uDE00").write shouldBe "\"\uFFFD\uD83D\uDE00\"\n"
     }
 
-    "not let the text of a number change the document" in {
-      val out = new java.io.StringWriter
-      val writer = new YamlWriter(out)
-      writer.mappingStart()
-      writer.key("a")
-      writer.scalar("1\nb: 2", YamlKind.Int)
-      writer.mappingEnd()
-      writer.flush()
-      out.toString shouldBe "a: !!int \"1\\nb: 2\"\n"
-    }
-
     "quote every string that PyYAML reads as another type" in {
       // The patterns of PyYAML's implicit resolvers
       val pyYaml = Seq(
@@ -242,7 +231,7 @@ class WriterSpec extends AnyWordSpec, Matchers, ScalaCheckPropertyChecks {
         val text = n.write
         val read = Yaml.read(text)
         read shouldBe n
-        // Equality doesn't see the order of keys
+        // Equality ignores the order of keys
         read.write shouldBe text
       }
     }
@@ -268,21 +257,39 @@ class WriterSpec extends AnyWordSpec, Matchers, ScalaCheckPropertyChecks {
     }
 
     "refuse events in a wrong order" in {
-      def refuse(emit: YamlBuilder => Unit) =
-        an[IllegalStateException] should be thrownBy {
-          val builder = new YamlBuilder
-          emit(builder)
-          builder.result()
+      def refuse(before: YamlBuilder => Unit)(event: YamlBuilder => Unit) = {
+        val builder = new YamlBuilder
+        before(builder)
+        an[IllegalStateException] should be thrownBy event(builder)
+      }
+      refuse(_ => ())(_.key("a"))
+      refuse(_ => ())(_.mappingEnd())
+      refuse(_.string("a"))(_.string("b"))
+      refuse(_.mappingStart())(_.string("a"))
+      refuse(_.mappingStart())(_.sequenceEnd())
+      refuse { b => b.mappingStart(); b.key("a") }(_.mappingEnd())
+      refuse { b => b.mappingStart(); b.key("a") }(_.key("b"))
+      refuse(_ => ())(_.result())
+      refuse(_.sequenceStart())(_.result())
+    }
+
+    "refuse a text that is not valid for its type, as the writer does" in {
+      def sinks = Seq(new YamlBuilder, new YamlWriter(new java.io.StringWriter))
+      val invalid = Seq(
+        "" -> YamlKind.Bool,
+        "yes" -> YamlKind.Bool,
+        "1.5" -> YamlKind.Int,
+        "x" -> YamlKind.Float,
+        "0x10" -> YamlKind.Float,
+        "x" -> YamlKind.Null,
+        "1\nb: 2" -> YamlKind.Int,
+      )
+      for ((text, kind) <- invalid; sink <- sinks)
+        withClue(s"$text, $kind: ") {
+          an[IllegalArgumentException] should be thrownBy sink.scalar(text, kind)
+          sink.scalar(text, kind, "!tag")
         }
-      refuse(_ => ())
-      refuse(_.key("a"))
-      refuse(_.mappingEnd())
-      refuse(_.sequenceStart())
-      refuse { b => b.string("a"); b.string("b") }
-      refuse { b => b.mappingStart(); b.string("a") }
-      refuse { b => b.mappingStart(); b.key("a"); b.mappingEnd() }
-      refuse { b => b.mappingStart(); b.key("a"); b.key("b") }
-      refuse { b => b.mappingStart(); b.sequenceEnd() }
+      for (sink <- sinks) sink.scalar("12", YamlKind.Float)
     }
   }
 

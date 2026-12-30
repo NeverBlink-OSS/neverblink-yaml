@@ -104,7 +104,19 @@ private[yaml] object Scalars {
     }
   }
 
-  def isDecimalInt(s: String): Boolean = kindOf(s) == Int && radix(s) == 10
+  /** Returns whether a scalar of type `kind` can have the text `s`. A float can be written as a
+    * decimal integer.
+    */
+  def isValid(s: String, kind: Int): Boolean =
+    kind == Str || {
+      val plainKind = kindOf(s)
+      plainKind == kind || kind == Float && plainKind == Int && radix(s) == 10
+    }
+
+  /** Throws an exception if a scalar of type `kind` can't have the text `s`. */
+  def requireValid(s: String, kind: YamlKind): Unit =
+    if (!isValid(s, kind.ordinal))
+      throw new IllegalArgumentException(s"${YamlError.quote(s)} is not valid for the type $kind")
 
   /** Returns the base of the integer `s`, or 10 for a float. */
   def radix(s: String): Int =
@@ -118,8 +130,8 @@ private[yaml] object Scalars {
     val bitsPerDigit = if (radix(s) == 16) 4 else 3
     var i = 2
     while (i < s.length && s.charAt(i) == '0') i += 1
-    // The first digits are exact. The others only matter for the size, and for whether the value is
-    // above the middle between two doubles, which the last bit then records.
+    // The leading digits fit exactly in a Long. The number of other digits is the shift. If one of
+    // them isn't 0, the lowest bit is set, so a value just above a tie is rounded up.
     var bits = 0L
     while (i < s.length && bits >>> 58 == 0) {
       bits = bits << bitsPerDigit | Character.digit(s.charAt(i), 16)

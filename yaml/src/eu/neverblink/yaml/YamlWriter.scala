@@ -52,6 +52,7 @@ final class YamlWriter(out: Writer, bufferSize: Int = 4 * 1024) extends YamlSink
   }
 
   override def scalar(text: String, kind: YamlKind, tag: String = null): Unit = {
+    if (tag eq null) Scalars.requireValid(text, kind)
     openPending()
     valueStart()
     if (tag ne null) {
@@ -61,17 +62,12 @@ final class YamlWriter(out: Writer, bufferSize: Int = 4 * 1024) extends YamlSink
     if (kind == YamlKind.Str || (tag ne null))
       if (Scalars.needsQuotes(text)) doubleQuoted(text) else put(text)
     else if (kind == YamlKind.Null) put("null")
-    else if (Scalars.kindOf(text) == kind.ordinal)
-      put(if (kind == YamlKind.Bool) text else Scalars.portableNumber(text, kind.ordinal))
-    else {
-      // The text would read back as something else, so its type is written too
-      put(kind match {
-        case YamlKind.Int => "!!int "
-        case YamlKind.Float => "!!float "
-        case _ => "!!bool "
-      })
+    else if (kind == YamlKind.Bool) put(text)
+    else if (kind == YamlKind.Float && Scalars.kindOf(text) == Scalars.Int) {
+      // Without the tag, this would be read as an integer
+      put("!!float ")
       doubleQuoted(text)
-    }
+    } else put(Scalars.portableNumber(text, kind.ordinal))
     put('\n')
   }
 
@@ -177,7 +173,7 @@ final class YamlWriter(out: Writer, bufferSize: Int = 4 * 1024) extends YamlSink
     val length = s.length
     var i = 0
     while (i < length) {
-      // The part up to the next character that needs an escape
+      // Write all characters before the next one that needs an escape
       val from = i
       while (i < length && !needsEscape(s, i)) i += 1
       put(s, from, i)
@@ -192,7 +188,7 @@ final class YamlWriter(out: Writer, bufferSize: Int = 4 * 1024) extends YamlSink
           case '\b' => put("\\b")
           case '\f' => put("\\f")
           case _ =>
-            // Half of a surrogate pair is not a character, and can't be encoded
+            // An unpaired surrogate can't be encoded as UTF-8
             if (Character.isSurrogate(c)) put('\uFFFD')
             else {
               put("\\u")

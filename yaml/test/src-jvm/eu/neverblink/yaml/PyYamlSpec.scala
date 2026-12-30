@@ -12,7 +12,7 @@ import java.nio.charset.StandardCharsets.UTF_8
   */
 class PyYamlSpec extends AnyWordSpec, Matchers {
 
-  // Mappings are given as lists of pairs, which keep the type and order of the keys
+  // The script returns mappings as lists of pairs, to keep the type and order of the keys
   private val script =
     """import json, sys, yaml
       |class Loader(yaml.SafeLoader): pass

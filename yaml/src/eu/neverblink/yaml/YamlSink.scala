@@ -8,7 +8,7 @@ trait YamlSink {
   def sequenceEnd(): Unit
   def key(name: String): Unit
 
-  /** Adds a scalar.
+  /** Adds a scalar. Throws an `IllegalArgumentException` if `text` is not valid for `kind`.
     *
     * @param text
     *   the text of the value
@@ -31,8 +31,8 @@ trait YamlSink {
 
   /** Adds a complete node. */
   final def node(root: Yaml): Unit = {
-    // The open collections and the next child of each. No recursion, as a tree made in code can be
-    // deeper than the stack.
+    // The open collections, and the index of the next child in each. This isn't recursive, because
+    // a tree from code can be too deep for the stack.
     var open: Array[Yaml] = null
     var next: Array[Int] = null
     var depth = 0

@@ -55,7 +55,7 @@ object YamlFuzzer {
 
   private def checkString(text: String): Unit = {
     val node = Yaml.map(text -> Yaml.seq(Yaml.string(text)))
-    // Bytes that are not UTF-8 are read as U+FFFD, so the text has no half of a surrogate pair
+    // Invalid UTF-8 is decoded as U+FFFD, so the text has no unpaired surrogates
     check(Yaml.read(node.write) == node, "A string reads back as another one")
   }
 

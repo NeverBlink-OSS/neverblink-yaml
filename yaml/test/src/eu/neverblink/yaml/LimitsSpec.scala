@@ -65,8 +65,8 @@ class LimitsSpec extends AnyWordSpec, Matchers {
     }
 
     "take time in line with the size of the input" in {
-      // Input for which a simple implementation takes time with the square of the size. At this
-      // size, that is minutes.
+      // A simple implementation takes quadratic time for these inputs, which is minutes at this
+      // size
       val n = 100000
       val aliases = YamlOptions(aliases = true, tags = Set("!a", "bc"))
       val inputs = Seq[(String, String)](
@@ -150,6 +150,10 @@ class LimitsSpec extends AnyWordSpec, Matchers {
       for ((start, end) <- Seq("" -> "", "[" -> "]"); key <- Seq("[]", "x")) {
         isRead(s"$start&${"a" * (1022 - key.length)} $key: 1$end") shouldBe true
         isRead(s"$start&${"a" * (1023 - key.length)} $key: 1$end") shouldBe false
+      }
+      for (text <- Seq("!!str%s: 1", "a: 1\n!!str%s: 1", "[!!str%s: 1]")) {
+        isRead(text.replace("%s", " " * 1019)) shouldBe true
+        isRead(text.replace("%s", " " * 1020)) shouldBe false
       }
     }
   }

@@ -56,7 +56,7 @@ There is one style. A string has quotes if a YAML 1.2 parser or PyYAML would rea
 
 ## Use events
 
-`YamlReader` reads the events of a document without building a tree. It supports all of YAML 1.2.
+`YamlReader` reads the events of a document without building a tree. It supports all of YAML 1.2, but a prefix in a `%TAG` directive can have at most 256 characters.
 
 ```scala
 val reader = YamlReader(text)
@@ -82,7 +82,7 @@ writer.flush()
 
 - Types follow YAML 1.2. So `yes` and `on` are strings, and `012` is 12.
 - A closing `]` or `}` may have the same indentation as its key, as in formatted JSON. The spec requires more indentation, but most parsers accept this too.
-- A block text (`|` or `>`) at the end of a file ends with a line break even if the file doesn't, as the test suite requires. PyYAML doesn't add one.
+- The end of a file counts as a line break in a block scalar (`|` or `>`), as the test suite requires. PyYAML doesn't do this. So `|` at the end of a file without a last line break gives a text with one, and `|-` gives a text without.
 - The current line is kept in memory, so a large document on one line is in memory completely.
 - An unpaired surrogate is written as U+FFFD.
 
