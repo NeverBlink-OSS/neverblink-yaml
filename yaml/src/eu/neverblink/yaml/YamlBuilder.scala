@@ -42,9 +42,10 @@ final class YamlBuilder extends YamlSink {
   }
 
   private def end(isMapping: Boolean): Unit = {
-    val top = open.poll()
+    val top = open.peek
     if ((top eq null) || top.isMapping != isMapping || (top.key ne null))
       throw new IllegalStateException("The end of a collection can't be here")
+    open.pop()
     add(top.result())
   }
 

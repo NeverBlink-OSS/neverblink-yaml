@@ -37,8 +37,9 @@ class PyYamlSpec extends AnyWordSpec, Matchers {
 
   /** Runs a command. Returns its output, or `None` if it is missing or fails. */
   private def run(args: Seq[String], input: String): Option[String] = {
-    val in = Files.createTempFile("neverblink-yaml", ".in")
-    val out = Files.createTempFile("neverblink-yaml", ".out")
+    val folder = Files.createTempDirectory("neverblink-yaml")
+    val in = folder.resolve("in")
+    val out = folder.resolve("out")
     try {
       Files.writeString(in, input)
       val process = new ProcessBuilder(args*).redirectError(ProcessBuilder.Redirect.INHERIT)
@@ -52,6 +53,7 @@ class PyYamlSpec extends AnyWordSpec, Matchers {
     finally {
       Files.deleteIfExists(in)
       Files.deleteIfExists(out)
+      Files.delete(folder)
     }
   }
 

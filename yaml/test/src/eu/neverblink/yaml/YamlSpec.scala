@@ -99,8 +99,10 @@ class YamlSpec extends AnyWordSpec, Matchers {
     "take a closing bracket that is below the key" in {
       Yaml.read("a: {\n  b: [\n    1\n  ],\n}\nc: [\n]") shouldBe Yaml.read("{a: {b: [1]}, c: []}")
       Yaml.read("a:\n  b: [\n    x\n  ]") shouldBe Yaml.read("{a: {b: [x]}}")
-      problem("a:\n  b: [\n    x\n]") shouldBe "The indentation is wrong at 4:1"
-      problem("a: [\nx]") shouldBe "The indentation is wrong at 2:1"
+      problem(
+        "a:\n  b: [\n    x\n]",
+      ) shouldBe "Expected an indentation of at least 3 but found 0 at 4:1"
+      problem("a: [\nx]") shouldBe "Expected an indentation of at least 1 but found 0 at 2:1"
       problem("a: [\n  x\n], y") shouldBe "Unexpected text at 3:2"
     }
 
@@ -111,7 +113,7 @@ class YamlSpec extends AnyWordSpec, Matchers {
 
     "refuse what scala-yaml read as something else" in {
       problem("a: \"abc") shouldBe "The quote is not closed at 1:4"
-      problem("a: 'abc\nb: 1") shouldBe "The indentation is wrong at 2:1"
+      problem("a: 'abc\nb: 1") shouldBe "Expected an indentation of at least 1 but found 0 at 2:1"
       problem("a: 1\nb: \u0000\nc: 3") shouldBe "The character U+0000 is not allowed here at 2:4"
       problem("a: 1\nb: 2\na: 3") shouldBe "The key 'a' is already on line 1 at 3:1"
       problem("[1]]") shouldBe "Unexpected text at 1:4"
@@ -165,6 +167,8 @@ class YamlSpec extends AnyWordSpec, Matchers {
       val options = YamlOptions(aliases = true)
       Yaml.read("[&a [ &a inner ], *a]", options) shouldBe Yaml.read("[[inner], inner]")
       Yaml.read("[&a 1, &a 2, *a]", options) shouldBe Yaml.read("[1, 2, 2]")
+      problem("&a\n &b 'x\n  y'", options) shouldBe "A node can't have two anchors at 2:2"
+      problem("&a\n &b x", options) shouldBe "A node can't have two anchors at 2:2"
       problem("[&a 1, &a [*a]]", options) shouldBe
         "An alias can't refer to a node that contains it at 1:12"
     }
@@ -172,7 +176,10 @@ class YamlSpec extends AnyWordSpec, Matchers {
     "check keys with an anchor, and aliases as keys" in {
       val options = YamlOptions(aliases = true, tags = Set("!t"))
       problem("&a <<: 1", options) should startWith("Merge keys are not supported")
+      problem("[&a <<, {*a : 1}]", options) should startWith("Merge keys are not supported")
+      Yaml.read("[&a <<, *a]", options) shouldBe Yaml.read("[<<, <<]")
       Yaml.read("&a '<<': 1", options) shouldBe Yaml.map("<<" -> Yaml.int(1))
+      Yaml.read("[&a '<<', {*a : 1}]", options) shouldBe Yaml.read("['<<', {'<<': 1}]")
       problem("[&a !t key, {*a : 1}]", options) should startWith("A key can't have a custom tag")
       problem("[&a ~, {*a : 1}]", options) should startWith("A key must be a scalar")
       problem("[&a [], {*a : 1}]", options) should startWith("A key must be a scalar")

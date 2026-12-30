@@ -46,10 +46,13 @@ final class YamlWriter(out: Writer, bufferSize: Int = 4 * 1024) extends YamlSink
   override def key(name: String): Unit = {
     if (!isInMapping || afterKey) throw new IllegalStateException("A key can't be here")
     if (name eq null) throw new NullPointerException("A key can't be null")
+    val quoted = Scalars.needsQuotes(name)
+    // Values can have these, but replacing them in keys could give two equal keys
+    if (quoted && !Scalars.hasOnlyPairs(name))
+      throw new IllegalArgumentException("A key can't have an unpaired surrogate")
     afterKey = true
     openPending()
     entryStart()
-    val quoted = Scalars.needsQuotes(name)
     if (
       name.length > MaxShortKey &&
       (if (quoted) quotedLength(name) else name.length) > YamlReader.MaxKey

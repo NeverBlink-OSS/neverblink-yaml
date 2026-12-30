@@ -337,7 +337,7 @@ final class YamlReader private (
       pos += 1
       blockNode(n, Compact, dashAtParent = false)
     } else {
-      if (indent > n) failIndent()
+      if (indent > n) failIndent(n.toString, indent)
       blockEnd(YamlEvent.SequenceEnd)
     }
 
@@ -349,7 +349,7 @@ final class YamlReader private (
 
   private def blockMapKey(n: Int): Int =
     if (!atEntry(n)) {
-      if (indent >= n && !eof && marker == NoMarker) failIndent()
+      if (indent >= n && !eof && marker == NoMarker) failIndent(n.toString, indent)
       blockEnd(YamlEvent.MappingEnd)
     } else {
       val top = depth - 1
@@ -487,6 +487,7 @@ final class YamlReader private (
     }
 
     val hasProperties = pos != start
+    val startLine = lineNo
     val startColumn = start - lineStart + 1
     val c = buf(pos)
     if ((c == '-' || c == '?' || c == ':') && isBlank(buf(pos + 1))) {
@@ -517,7 +518,7 @@ final class YamlReader private (
             at(start)
             mapping(start, nodeAnchor, nodeTag, FlowPending)
           } else {
-            mergeProperties(nodeAnchor, nodeTag, start)
+            mergeProperties(nodeAnchor, nodeTag, startLine, startColumn)
             flowMin = n + 1
             flowLine = lineNo
             flowColumn = pos - lineStart + 1
@@ -526,7 +527,7 @@ final class YamlReader private (
             event
           }
         case '|' | '>' =>
-          mergeProperties(nodeAnchor, nodeTag, start)
+          mergeProperties(nodeAnchor, nodeTag, startLine, startColumn)
           val event = blockScalar(n)
           startAt(startColumn)
           event
@@ -548,7 +549,7 @@ final class YamlReader private (
             pos += 1
             mapping(start, nodeAnchor, nodeTag, YamlEvent.Scalar)
           } else {
-            mergeProperties(nodeAnchor, nodeTag, start)
+            mergeProperties(nodeAnchor, nodeTag, startLine, startColumn)
             finishLine()
             YamlEvent.Scalar
           }
@@ -563,12 +564,12 @@ final class YamlReader private (
               pos += 1
               mapping(start, nodeAnchor, nodeTag, YamlEvent.Scalar)
             case '\n' =>
-              mergeProperties(nodeAnchor, nodeTag, start)
+              mergeProperties(nodeAnchor, nodeTag, startLine, startColumn)
               nextContent()
               if (indent > n && !eof && marker == NoMarker && !sawComment) plainLines(n)
               YamlEvent.Scalar
             case _ =>
-              mergeProperties(nodeAnchor, nodeTag, start)
+              mergeProperties(nodeAnchor, nodeTag, startLine, startColumn)
               finishLine()
               YamlEvent.Scalar
           }
@@ -580,13 +581,19 @@ final class YamlReader private (
     indent <= n && !(dashAtParent && atEntry(n) && buf(pos) == '-' && isBlank(buf(pos + 1))) ||
       eof || marker != NoMarker
 
-  private def mergeProperties(nodeAnchor: String, nodeTag: String, start: Int): Unit = {
+  /** Adds the anchor and tag from earlier lines to the ones of the node at `line` and `column`. */
+  private def mergeProperties(
+      nodeAnchor: String,
+      nodeTag: String,
+      line: Int,
+      column: Int,
+  ): Unit = {
     if (nodeAnchor ne null) {
-      if (anchor ne null) fail("A node can't have two anchors", start)
+      if (anchor ne null) failAt("A node can't have two anchors", line, column)
       anchor = nodeAnchor
     }
     if (nodeTag ne null) {
-      if (tag ne null) fail("A node can't have two tags", start)
+      if (tag ne null) failAt("A node can't have two tags", line, column)
       tag = nodeTag
     }
   }
@@ -682,7 +689,8 @@ final class YamlReader private (
     // the key, and other parsers accept that.
     if (indent < flowMin) {
       val c = buf(pos)
-      if (indent < flowMin - 1 || tabbed || c != ']' && c != '}') failIndent()
+      if (indent < flowMin - 1 || tabbed || c != ']' && c != '}')
+        failIndent(s"at least $flowMin", indent)
     }
   }
 
@@ -1211,7 +1219,7 @@ final class YamlReader private (
       pos = i
       if (i < lineEnd) {
         if (i == lineStart && markerAt(i) != NoMarker) fail("A document marker can't be in quotes")
-        if (spaces < min) failIndent()
+        if (spaces < min) failIndent(s"at least $min", spaces)
         return blank
       }
       blank += 1
@@ -1656,15 +1664,23 @@ final class YamlReader private (
     )
   }
 
-  private def failIndent(): Nothing =
-    if (tabbed) fail("A tab can't be used as indentation", lineStart + indent)
-    else fail("The indentation is wrong")
+  private def failIndent(expected: String, found: Int): Nothing =
+    if (buf(lineStart + found) == '\t') failTab(found)
+    else fail(s"Expected an indentation of $expected but found $found")
+
+  private def failTab(spaces: Int): Nothing =
+    fail("A tab can't be used as indentation", lineStart + spaces)
 
   private def failKey(): Nothing = fail("Expected ':' after a key")
 
   private def failCollection(c: Char): Nothing =
-    if (tabbed) failIndent()
+    if (tabbed) failTab(indent)
     else fail(if (c == '-') "A sequence can't start here" else "A mapping can't start here")
+
+  /** Fails with a position that can be on an earlier line. */
+  private def failAt(message: String, line: Int, column: Int): Nothing =
+    if (line == lineNo) fail(message, lineStart + column - 1)
+    else throw YamlError(message, line, column)
 
   private def fail(message: String): Nothing = fail(message, pos)
 

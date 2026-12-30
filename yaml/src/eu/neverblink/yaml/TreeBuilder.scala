@@ -30,7 +30,6 @@ private[yaml] final class TreeBuilder(reader: YamlReader, options: YamlOptions) 
   def next(): Yaml =
     if (reader.next() == YamlEvent.StreamEnd) null
     else {
-      anchors = null
       nodes = 0
       aliasedNodes = 0
       valueCount = 0
@@ -42,6 +41,7 @@ private[yaml] final class TreeBuilder(reader: YamlReader, options: YamlOptions) 
       }
       val root = values(0)
       values(0) = null
+      anchors = null
       root
     }
 
@@ -69,7 +69,8 @@ private[yaml] final class TreeBuilder(reader: YamlReader, options: YamlOptions) 
           fail(s"The aliases repeat more than ${options.maxAliasedNodes} nodes")
         if (depth + anchor.height > options.maxDepth)
           fail(s"Collections are nested deeper than ${options.maxDepth} levels")
-        if (expectsKey)
+        if (expectsKey) {
+          if (anchor.isMergeKey) failMergeKey()
           anchor.node match {
             case s: Yaml.Scalar if s.tag ne null => fail("A key can't have a custom tag")
             case s: Yaml.Scalar if YamlReader.isLongerThan(s.text, YamlReader.MaxKey) =>
@@ -78,7 +79,7 @@ private[yaml] final class TreeBuilder(reader: YamlReader, options: YamlOptions) 
             case s: Yaml.Scalar if s.kind != YamlKind.Null => addKey(s.text)
             case _ => fail("A key must be a scalar other than null")
           }
-        else {
+        } else {
           addValue(anchor.node)
           if (depth > 0) frames(depth - 1).addHeight(anchor.height)
         }
@@ -94,8 +95,7 @@ private[yaml] final class TreeBuilder(reader: YamlReader, options: YamlOptions) 
 
   private def addKey(): Unit = {
     val isPlain = reader.style == YamlStyle.Plain && (reader.tag eq null)
-    if (isPlain && reader.text == "<<")
-      fail("Merge keys are not supported. Quote '<<' to use it as a key")
+    if (isPlain && reader.text == MergeKey) failMergeKey()
     if (isPlain && (reader.anchor eq null)) {
       // Most keys are plain and need no node
       nodes += 1
@@ -141,9 +141,16 @@ private[yaml] final class TreeBuilder(reader: YamlReader, options: YamlOptions) 
         }
     val node = Yaml.Scalar.make(text, kind, custom, reader.line, reader.column, reader.width)
     nodes += 1
-    if (reader.anchor ne null) newAnchor().complete(node, nodes = 1, height = 0)
+    if (reader.anchor ne null) {
+      val anchor = newAnchor()
+      anchor.complete(node, nodes = 1, height = 0)
+      anchor.isMergeKey = plain && (tag eq null) && text == MergeKey
+    }
     node
   }
+
+  private def failMergeKey(): Nothing =
+    fail(s"Merge keys are not supported. Quote '$MergeKey' to use it as a key")
 
   private def checkKind(text: String, kind: Int, name: String): Int = {
     if (!Scalars.isValid(text, kind)) fail(s"Expected $name, because of the tag")
@@ -279,6 +286,8 @@ private[yaml] final class TreeBuilder(reader: YamlReader, options: YamlOptions) 
 
 private object TreeBuilder {
 
+  final val MergeKey = "<<"
+
   /** An open collection. */
   final class Frame {
     var isMapping = false
@@ -307,6 +316,9 @@ private object TreeBuilder {
       * collection.
       */
     var height = 0
+
+    /** Whether the node is a plain `<<`. */
+    var isMergeKey = false
 
     def complete(node: Yaml, nodes: Long, height: Int): Unit = {
       this.node = node

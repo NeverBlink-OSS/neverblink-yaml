@@ -203,6 +203,10 @@ class WriterSpec extends AnyWordSpec, Matchers, ScalaCheckPropertyChecks {
       Yaml.read(short.write) shouldBe short
     }
 
+    "refuse half of a surrogate pair in a key" in {
+      an[IllegalArgumentException] should be thrownBy Yaml.map("\uD800" -> Yaml.int(1)).write
+    }
+
     "write a character for half of a surrogate pair" in {
       Yaml.string("a\uD83D").write shouldBe "\"a\uFFFD\"\n"
       Yaml.string("\uDE00\uD83D\uDE00").write shouldBe "\"\uFFFD\uD83D\uDE00\"\n"
@@ -260,6 +264,8 @@ class WriterSpec extends AnyWordSpec, Matchers, ScalaCheckPropertyChecks {
       def refuse(before: YamlSink => Unit)(event: YamlSink => Unit) =
         for (sink <- Seq(new YamlBuilder, new YamlWriter(new java.io.StringWriter))) {
           before(sink)
+          an[IllegalStateException] should be thrownBy event(sink)
+          // The event is ignored, so the same one fails again
           an[IllegalStateException] should be thrownBy event(sink)
         }
       // An empty collection, and one with an entry

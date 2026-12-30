@@ -24,13 +24,14 @@ object YamlFuzzer {
   private def checkChunks(text: String, size: Int): Unit = {
     val whole = YamlReader(text)
     val split = YamlReader.from(new Chunks(new StringReader(text), size))
-    var event = -1
-    while (event != YamlEvent.StreamEnd) {
-      event = next(whole)
-      check(event == next(split), "The events differ")
-      if (event == Failed) return
+    var isDone = false
+    while (!isDone) {
+      val result = next(whole)
+      check(result == next(split), "The events or errors differ")
+      isDone = result.isLeft || result.contains(YamlEvent.StreamEnd)
       check(
-        whole.text == split.text && whole.tag == split.tag && whole.anchor == split.anchor &&
+        result.isLeft ||
+          whole.text == split.text && whole.tag == split.tag && whole.anchor == split.anchor &&
           whole.style == split.style && whole.explicit == split.explicit &&
           whole.line == split.line && whole.column == split.column && whole.width == split.width,
         "The details of an event differ",
@@ -38,11 +39,10 @@ object YamlFuzzer {
     }
   }
 
-  private final val Failed = -2
-
-  private def next(reader: YamlReader): Int =
-    try reader.next()
-    catch { case _: YamlError => Failed }
+  /** Returns the next event, or the error with its position. */
+  private def next(reader: YamlReader): Either[(String, Int, Int), Int] =
+    try Right(reader.next())
+    catch { case e: YamlError => Left((e.problem, e.line, e.column)) }
 
   private def checkRoundTrip(text: String): Unit =
     Yaml.parse(text, options).foreach { node =>
