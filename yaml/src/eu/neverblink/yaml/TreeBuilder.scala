@@ -165,9 +165,7 @@ private[yaml] final class TreeBuilder(reader: YamlReader, options: YamlOptions) 
       case null | YamlTag.NonSpecific => null
       case YamlTag.Map if isMapping => null
       case YamlTag.Seq if !isMapping => null
-      case YamlTag.Map | YamlTag.Seq | YamlTag.Str | YamlTag.Int | YamlTag.Float | YamlTag.Bool |
-          YamlTag.Null =>
-        fail("The tag doesn't match the value")
+      case _ if YamlTag.isStandard(tag) => fail("The tag doesn't match the value")
       case _ =>
         checkTag(tag)
         tag

@@ -29,7 +29,7 @@ class LimitsSpec extends AnyWordSpec, Matchers {
       val message = "Collections are nested deeper than 256 levels"
       for (part <- Seq("[", "{a: ", "- ", "[{a: ")) problem(part * 100000) shouldBe message
       for (part <- Seq("[", "{a: ", "- ", "? ", "{? "))
-        Events.orError(YamlReader(part * 100000)) should startWith(message)
+        Events.untilError(YamlReader(part * 100000))._2.map(_.problem) shouldBe Some(message)
       problem("[" * 256 + "]" * 256) shouldBe ""
       problem("[" * 257 + "]" * 257) shouldBe message
       problem("[[1]]", YamlOptions(maxDepth = 1)) shouldBe
@@ -92,6 +92,9 @@ class LimitsSpec extends AnyWordSpec, Matchers {
         "one anchor" -> ("- &a x\n" * (n / 4)),
         "keys" -> (0 until n).map(i => s"k$i: 1\n").mkString,
         "keys with the same hash" -> sameHash(n).map(_ + ": 1\n").mkString,
+        "short keys, and long ones with the same hash" ->
+          ((0 until n).map(i => s"k$i") ++ sameHash(256).map("x" * 2048 + _))
+            .map(key => s"? $key\n: 1\n").mkString,
         "a duplicate at the end" -> (sameHash(n) :+ sameHash(9).last).map(_ + ": 1\n").mkString,
         "documents" -> "--- a\n" * n,
         "document ends" -> "...\n" * n,
@@ -126,7 +129,8 @@ class LimitsSpec extends AnyWordSpec, Matchers {
       // An escape sequence can only come from an escape in quotes
       val key = "\"\\e[31m\\u202E\""
       problem(s"$key: 1\n$key: 2") shouldBe "The key '\\u001b[31m\\u202e' is already on line 1"
-      Yaml.parse("a: b\u202E: c").left.toOption.get.getMessage should not include "\u202E"
+      for (c <- "\u061C\u200E\u202E\u2066")
+        Yaml.parse(s"a: b$c: c").left.toOption.get.getMessage should not include c.toString
     }
 
     "say when a key is too long" in {

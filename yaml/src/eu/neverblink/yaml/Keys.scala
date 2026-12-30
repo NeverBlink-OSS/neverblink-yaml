@@ -1,8 +1,7 @@
 package eu.neverblink.yaml
 
 /** Finds keys in an array with a hash table. If too many keys collide, it uses a binary search on
-  * the sorted keys instead. An attacker can choose keys that collide, and lookups must stay fast
-  * then.
+  * the sorted keys instead. This limits the cost of lookups on malicious input.
   */
 private[yaml] final class Keys private (table: Array[Int], sorted: Array[Int]) {
 
@@ -59,16 +58,21 @@ private[yaml] object Keys {
     */
   def fill(keys: Array[String], from: Int, until: Int, table: Array[Int], size: Int): Int = {
     val mask = size - 1
-    // Keys that weren't chosen to collide need fewer steps than this
-    var steps = (until - from) * 4L + 64
+    // The work may only grow with the total length of the keys, also if they were chosen to collide
+    var budget = 64L
     var i = from
     while (i < until) {
       val key = keys(i)
+      budget += key.length + 4
       var s = slot(key, mask)
       while (table(s) != 0) {
-        if (keys(from + table(s) - 1) == key) return i
-        steps -= 1
-        if (steps < 0) return TooSlow
+        val other = keys(from + table(s) - 1)
+        if (other.length != key.length) budget -= 1
+        else {
+          if (other == key) return i
+          budget -= key.length + 1
+        }
+        if (budget < 0) return TooSlow
         s = (s + 1) & mask
       }
       table(s) = i - from + 1

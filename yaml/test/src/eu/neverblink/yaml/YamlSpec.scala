@@ -190,6 +190,8 @@ class YamlSpec extends AnyWordSpec, Matchers {
     "take a byte order mark at the start of each document" in {
       Yaml.readAll("\uFEFFa\n...\n\uFEFF---\nb\n\uFEFF--- c\n...\n\uFEFFd").toList shouldBe
         Seq("a", "b", "c", "d").map(Yaml.string)
+      Yaml.readAll("|\na\n\uFEFF--- >\nb\n\uFEFF---\nc").toList shouldBe
+        Seq("a\n", "b\n", "c").map(Yaml.string)
       problem("a: \uFEFFb") shouldBe "The character U+FEFF is not allowed here at 1:4"
     }
 

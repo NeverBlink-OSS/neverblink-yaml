@@ -83,5 +83,5 @@ object YamlError {
 
   /** Returns whether `c` changes the direction of the text around it. */
   private def isDirectional(c: Char): Boolean =
-    c >= '\u202A' && c <= '\u202E' || c >= '\u2066' && c <= '\u2069' || c == '\u200E' || c == '\u200F'
+    c >= '\u202A' && c <= '\u202E' || c >= '\u2066' && c <= '\u2069' || c == '\u061C' || c == '\u200E' || c == '\u200F'
 }

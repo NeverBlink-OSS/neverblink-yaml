@@ -1327,7 +1327,7 @@ final class YamlReader private (
         waiting += 1
       } else if (
         (if (content < 0) spaces <= n else spaces < content) ||
-        spaces == 0 && markerAt(i) != NoMarker
+        spaces == 0 && (markerAt(i) != NoMarker || isMarkedStart(i))
       ) {
         more = false
         // Only a comment or an entry of another collection can follow
@@ -1396,10 +1396,8 @@ final class YamlReader private (
   private def examine(): Boolean = {
     val buf = this.buf
     // Each document may start with a byte order mark
-    if (
-      hasSpecial && buf(lineStart) == '\uFEFF' &&
-      (depth == 0 || markerAt(lineStart + 1) == StartMarker)
-    ) lineStart += 1
+    if (hasSpecial && buf(lineStart) == '\uFEFF' && (depth == 0 || isMarkedStart(lineStart)))
+      lineStart += 1
     var i = lineStart
     while (buf(i) == ' ') i += 1
     indent = i - lineStart
@@ -1419,6 +1417,10 @@ final class YamlReader private (
       true
     }
   }
+
+  /** Returns whether there is a byte order mark at `i`, with a `---` after it. */
+  private def isMarkedStart(i: Int): Boolean =
+    buf(i) == '\uFEFF' && markerAt(i + 1) == StartMarker
 
   private def markerAt(i: Int): Int = {
     val c = buf(i)

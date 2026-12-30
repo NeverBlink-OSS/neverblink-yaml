@@ -7,9 +7,9 @@ final class YamlBuilder extends YamlSink {
   private val open = new java.util.ArrayDeque[Open]
   private var root: Yaml = null
 
-  override def mappingStart(tag: String = null): Unit = open.push(new Open(true, tag))
+  override def mappingStart(tag: String = null): Unit = start(isMapping = true, tag)
 
-  override def sequenceStart(tag: String = null): Unit = open.push(new Open(false, tag))
+  override def sequenceStart(tag: String = null): Unit = start(isMapping = false, tag)
 
   override def mappingEnd(): Unit = end(isMapping = true)
 
@@ -25,7 +25,7 @@ final class YamlBuilder extends YamlSink {
   }
 
   override def scalar(text: String, kind: YamlKind, tag: String = null): Unit = {
-    if (tag eq null) Scalars.requireValid(text, kind)
+    Scalars.requireValid(text, kind, tag)
     add(Yaml.Scalar.make(text, kind.ordinal, tag, 0, 0, 0))
   }
 
@@ -33,6 +33,11 @@ final class YamlBuilder extends YamlSink {
   def result(): Yaml = {
     if ((root eq null) || !open.isEmpty) throw new IllegalStateException("The node is not complete")
     root
+  }
+
+  private def start(isMapping: Boolean, tag: String): Unit = {
+    YamlTag.requireCustom(tag)
+    open.push(new Open(isMapping, tag))
   }
 
   private def end(isMapping: Boolean): Unit = {

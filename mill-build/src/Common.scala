@@ -76,7 +76,7 @@ trait LibraryTestModule extends ScalaModule, TestModule.ScalaTest, ScalafmtModul
 
   override def scalaTestVersion = Task("3.2.20")
 
-  /** The official test suite. JS and Native can't read it from files, so it becomes Scala source. */
+  /** Locates the official test suite. JS and Native can't read it from files, so it becomes Scala source. */
   def testSuite = Task.Source(mill.api.BuildCtx.workspaceRoot / "yaml" / "test" / "yaml-test-suite")
 
   override def generatedSources = Task {

@@ -44,4 +44,14 @@ object YamlTag {
 
   /** The tag `!`. It makes a scalar a string. */
   final val NonSpecific = "!"
+
+  private[yaml] def isStandard(tag: String): Boolean = tag match {
+    case NonSpecific | Str | Int | Float | Bool | Null | Seq | Map => true
+    case _ => false
+  }
+
+  /** Throws an exception if `tag` is neither null nor a valid custom tag. */
+  private[yaml] def requireCustom(tag: String): Unit =
+    if ((tag ne null) && (tag.isEmpty || isStandard(tag) || !Scalars.hasOnlyPairs(tag)))
+      throw new IllegalArgumentException(s"${YamlError.quote(tag)} is not a custom tag")
 }

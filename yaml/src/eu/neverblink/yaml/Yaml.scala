@@ -269,8 +269,8 @@ object Yaml {
   def readFrom(in: Reader, options: YamlOptions = YamlOptions.default): Yaml =
     single(YamlReader.from(in, options.maxDepth), options)
 
-  /** Reads a stream of documents. Each call of `next` on the iterator reads one document, and
-    * throws a [[YamlError]] on failure.
+  /** Reads a stream of documents. The iterator reads each document in `hasNext` or `next`, which
+    * throw a [[YamlError]] on failure.
     */
   def readAll(text: String, options: YamlOptions = YamlOptions.default): Iterator[Yaml] =
     all(YamlReader(text, options.maxDepth), options)
@@ -441,9 +441,13 @@ object Yaml {
     /** Returns the scalar for a plain text, such as an integer for `12`. */
     def ofPlain(text: String): Scalar = make(text, Scalars.kindOf(text), null, 0, 0, 0)
 
-    /** Returns a string with a custom tag, such as `!template`. */
-    def tagged(tag: String, text: String): Scalar =
-      make(nonNull(text), Scalars.Str, nonNull(tag), 0, 0, 0)
+    /** Returns a string with a custom tag, such as `!template`. Throws an
+      * `IllegalArgumentException` for a standard tag.
+      */
+    def tagged(tag: String, text: String): Scalar = {
+      Scalars.requireValid(text, YamlKind.Str, nonNull(tag))
+      make(text, Scalars.Str, tag, 0, 0, 0)
+    }
 
     def unapply(node: Scalar): Some[(String, YamlKind)] = Some((node.text, node.kind))
   }

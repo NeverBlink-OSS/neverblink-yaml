@@ -52,7 +52,7 @@ final class YamlWriter(out: Writer, bufferSize: Int = 4 * 1024) extends YamlSink
   }
 
   override def scalar(text: String, kind: YamlKind, tag: String = null): Unit = {
-    if (tag eq null) Scalars.requireValid(text, kind)
+    Scalars.requireValid(text, kind, tag)
     openPending()
     valueStart()
     if (tag ne null) {
@@ -78,6 +78,7 @@ final class YamlWriter(out: Writer, bufferSize: Int = 4 * 1024) extends YamlSink
   }
 
   private def start(kind: Int, tag: String): Unit = {
+    YamlTag.requireCustom(tag)
     openPending()
     pending = kind
     pendingTag = tag

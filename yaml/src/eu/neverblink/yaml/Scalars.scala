@@ -113,10 +113,15 @@ private[yaml] object Scalars {
       plainKind == kind || kind == Float && plainKind == Int && radix(s) == 10
     }
 
-  /** Throws an exception if a scalar of type `kind` can't have the text `s`. */
-  def requireValid(s: String, kind: YamlKind): Unit =
-    if (!isValid(s, kind.ordinal))
-      throw new IllegalArgumentException(s"${YamlError.quote(s)} is not valid for the type $kind")
+  /** Throws an exception if there can't be a scalar with this text, type and custom tag. */
+  def requireValid(text: String, kind: YamlKind, tag: String): Unit = {
+    if (text eq null) throw new NullPointerException("The text of a scalar can't be null")
+    YamlTag.requireCustom(tag)
+    if ((tag eq null) && !isValid(text, kind.ordinal))
+      throw new IllegalArgumentException(
+        s"${YamlError.quote(text)} is not valid for the type $kind",
+      )
+  }
 
   /** Returns the base of the integer `s`, or 10 for a float. */
   def radix(s: String): Int =
@@ -130,8 +135,8 @@ private[yaml] object Scalars {
     val bitsPerDigit = if (radix(s) == 16) 4 else 3
     var i = 2
     while (i < s.length && s.charAt(i) == '0') i += 1
-    // The leading digits fit exactly in a Long. The number of other digits is the shift. If one of
-    // them isn't 0, the lowest bit is set, so a value just above a tie is rounded up.
+    // The leading digits fit exactly in a Long. The remaining digits determine the shift in bits.
+    // If one of them isn't 0, set the lowest bit, so that a value just above a tie is rounded up.
     var bits = 0L
     while (i < s.length && bits >>> 58 == 0) {
       bits = bits << bitsPerDigit | Character.digit(s.charAt(i), 16)
@@ -220,6 +225,10 @@ private[yaml] object Scalars {
     }
     previous == ' ' || previous == ':'
   }
+
+  /** Returns whether each surrogate in `s` belongs to a pair. */
+  def hasOnlyPairs(s: String): Boolean =
+    s.indices.forall(i => !Character.isSurrogate(s.charAt(i)) || isPair(s, i))
 
   /** Returns whether the surrogate at `i` belongs to a pair. */
   def isPair(s: String, i: Int): Boolean =

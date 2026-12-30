@@ -1,6 +1,10 @@
 package eu.neverblink.yaml
 
-/** Receives a YAML document as events. In a mapping, call [[key]] before each value. */
+/** Receives a YAML document as events. In a mapping, call [[key]] before each value.
+  *
+  * A tag must be null or a custom tag, such as `!template`. Other tags throw an
+  * `IllegalArgumentException`.
+  */
 trait YamlSink {
   def mappingStart(tag: String = null): Unit
   def mappingEnd(): Unit
@@ -15,7 +19,7 @@ trait YamlSink {
     * @param kind
     *   the type of the value. It is ignored if there is a custom tag, and the value is a string.
     * @param tag
-    *   a custom tag such as `!template`, or null
+    *   a custom tag or null
     */
   def scalar(text: String, kind: YamlKind, tag: String = null): Unit
 
