@@ -1,0 +1,32 @@
+package build.yaml
+
+import mill.*
+import mill.scalajslib.ScalaJSModule
+import mill.scalanativelib.ScalaNativeModule
+import millbuild.*
+
+object `package` extends Module {
+  trait Shared extends LibraryModule {
+    override def artifactName = "neverblink-yaml"
+  }
+
+  object jvm extends Shared {
+    object test extends ScalaTests, LibraryTestModule {
+      override def forkArgs = super.forkArgs() ++ Seq("-Xmx1G")
+    }
+  }
+
+  object js extends Shared, LibraryJsModule {
+    object test extends ScalaJSTests, LibraryTestModule
+  }
+
+  object native extends Shared, LibraryNativeModule {
+    object test extends ScalaNativeTests, LibraryTestModule {
+      override def nativeMultithreading = Task { Some(false) }
+
+      override def mvnDeps: T[Seq[mill.javalib.Dep]] = Task {
+        super[ScalaNativeTests].mvnDeps() ++ super[LibraryTestModule].mvnDeps()
+      }
+    }
+  }
+}

@@ -1,0 +1,211 @@
+package eu.neverblink.yaml
+
+import scala.annotation.switch
+
+/** The rules for the text of scalars, which the reader and the writer share. */
+private[yaml] object Scalars {
+  // The ordinals of YamlKind
+  final val Null = 0
+  final val Bool = 1
+  final val Int = 2
+  final val Float = 3
+  final val Str = 4
+
+  /** The type of a plain scalar in the core schema of YAML 1.2. */
+  def kindOf(s: String): Int = {
+    val length = s.length
+    if (length == 0) Null
+    else
+      (s.charAt(0): @switch) match {
+        case 'n' | 'N' | '~' => if (isNull(s)) Null else Str
+        case 't' | 'T' => if (s == "true" || s == "True" || s == "TRUE") Bool else Str
+        case 'f' | 'F' => if (s == "false" || s == "False" || s == "FALSE") Bool else Str
+        case '0' | '1' | '2' | '3' | '4' | '5' | '6' | '7' | '8' | '9' | '+' | '-' | '.' =>
+          numberKind(s)
+        case _ => Str
+      }
+  }
+
+  private def isNull(s: String): Boolean = s == "null" || s == "~" || s == "Null" || s == "NULL"
+
+  private def numberKind(s: String): Int = {
+    val length = s.length
+    val c = s.charAt(0)
+    if (c == '0' && length > 2 && (s.charAt(1) == 'x' || s.charAt(1) == 'o')) {
+      val isHex = s.charAt(1) == 'x'
+      var i = 2
+      while (i < length && isDigitOf(s.charAt(i), isHex)) i += 1
+      return if (i == length) Int else Str
+    }
+    val from = if (c == '+' || c == '-') 1 else 0
+    var i = skipDigits(s, from)
+    val whole = i - from
+    if (i == length) return if (whole > 0) Int else Str
+    var fraction = 0
+    if (s.charAt(i) == '.') {
+      val start = i + 1
+      i = skipDigits(s, start)
+      fraction = i - start
+      if (whole + fraction == 0) return if (isSpecialFloat(s, from)) Float else Str
+      if (i == length) return Float
+    }
+    if (whole + fraction > 0 && (s.charAt(i) == 'e' || s.charAt(i) == 'E')) {
+      i += 1
+      if (i < length && (s.charAt(i) == '+' || s.charAt(i) == '-')) i += 1
+      if (i < length && skipDigits(s, i) == length) return Float
+    }
+    Str
+  }
+
+  /** Whether `s` is an infinity, or not a number, after its sign, which ends at `from`. */
+  private def isSpecialFloat(s: String, from: Int): Boolean =
+    s.length - from == 4 && {
+      val word = s.substring(from + 1)
+      word == "inf" || word == "Inf" || word == "INF" ||
+      from == 0 && (word == "nan" || word == "NaN" || word == "NAN")
+    }
+
+  private def skipDigits(s: String, from: Int): Int = {
+    var i = from
+    while (i < s.length && isDigit(s.charAt(i))) i += 1
+    i
+  }
+
+  private def isDigit(c: Char): Boolean = c >= '0' && c <= '9'
+
+  private def isDigitOf(c: Char, isHex: Boolean): Boolean =
+    if (isHex) isDigit(c) || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F'
+    else c >= '0' && c <= '7'
+
+  // ---- Writing ----
+
+  /** Whether the string `s` needs quotes in block style. It does if it would read back as other
+    * than the same string, in YAML 1.2 or in YAML 1.1, which PyYAML and others still read.
+    */
+  def needsQuotes(s: String): Boolean = {
+    val length = s.length
+    if (length == 0) return true
+    val c0 = s.charAt(0)
+    (c0: @switch) match {
+      case ' ' | ',' | '[' | ']' | '{' | '}' | '#' | '&' | '*' | '!' | '|' | '>' | '\'' | '"' |
+          '%' | '@' | '`' =>
+        return true
+      case '-' | '?' | ':' =>
+        if (length == 1 || s.charAt(1) == ' ') return true
+        if (c0 == '-' && (isMarker(s) || isNumberLike(s))) return true
+      case '.' => if (isMarker(s) || isNumberLike(s)) return true
+      case '+' | '0' | '1' | '2' | '3' | '4' | '5' | '6' | '7' | '8' | '9' =>
+        if (isNumberLike(s)) return true
+      case 'n' | 'N' | 't' | 'T' | 'f' | 'F' | 'y' | 'Y' | 'o' | 'O' =>
+        if (length <= 5 && isWord(s)) return true
+      case '~' => if (length == 1) return true
+      case '<' => if (s == "<<") return true
+      case '=' => if (length == 1) return true
+      case _ =>
+    }
+    var previous = ' '
+    var i = 0
+    while (i < length) {
+      val c = s.charAt(i)
+      if (c <= ' ') {
+        if (c < ' ' || previous == ':') return true
+      } else if (c == '#') { if (previous == ' ') return true }
+      else if (c >= '\u007F' && (!isPrintable(c) || Character.isSurrogate(c) && !isPair(s, i)))
+        return true
+      previous = c
+      i += 1
+    }
+    previous == ' ' || previous == ':'
+  }
+
+  /** Whether the surrogate at `i` is a part of a pair. */
+  def isPair(s: String, i: Int): Boolean =
+    if (Character.isHighSurrogate(s.charAt(i)))
+      i + 1 < s.length && Character.isLowSurrogate(s.charAt(i + 1))
+    else i > 0 && Character.isHighSurrogate(s.charAt(i - 1))
+
+  /** Whether `s` starts as a document marker does. */
+  private def isMarker(s: String): Boolean = {
+    val c = s.charAt(0)
+    s.length >= 3 && s.charAt(1) == c && s.charAt(2) == c && (s.length == 3 || s.charAt(3) <= ' ')
+  }
+
+  /** Whether `s` is a boolean or null in YAML 1.1 or 1.2. */
+  private def isWord(s: String): Boolean = s match {
+    case "null" | "Null" | "NULL" | "true" | "True" | "TRUE" | "false" | "False" | "FALSE" | "yes" |
+        "Yes" | "YES" | "no" | "No" | "NO" | "on" | "On" | "ON" | "off" | "Off" | "OFF" =>
+      true
+    case _ => false
+  }
+
+  /** Whether `s` is a number or a date in YAML 1.1 or 1.2. It is also true for some texts that only
+    * look like one, such as `12:99`.
+    */
+  private def isNumberLike(s: String): Boolean = numberKind(s) != Str || isYaml11Number(s)
+
+  private def isYaml11Number(s: String): Boolean = {
+    val length = s.length
+    val from = if (s.charAt(0) == '-' || s.charAt(0) == '+') 1 else 0
+    if (from == length) return false
+    val c = s.charAt(from)
+    if (c == '0' && from + 2 < length) {
+      val base = s.charAt(from + 1)
+      if (base == 'b' || base == 'x') {
+        var i = from + 2
+        while (
+          i < length && {
+            val d = s.charAt(i)
+            d == '_' || (if (base == 'x') isDigitOf(d, isHex = true) else d == '0' || d == '1')
+          }
+        ) i += 1
+        return i == length
+      }
+    }
+    if (c == '.') {
+      if (from + 1 == length) return false
+      if (!isDigit(s.charAt(from + 1))) return isSpecialFloat(s, from)
+    } else if (!isDigit(c)) return false
+    else if (from == 0 && isDate(s)) return true
+    // Digits with `_` between them, and `:` between the parts of a number with the base 60
+    var i = from
+    while (i < length && (isDigit(s.charAt(i)) || s.charAt(i) == '_' || s.charAt(i) == ':')) i += 1
+    if (i < length && s.charAt(i) == '.') {
+      i += 1
+      while (i < length && (isDigit(s.charAt(i)) || s.charAt(i) == '_')) i += 1
+    }
+    if (i < length && (s.charAt(i) == 'e' || s.charAt(i) == 'E')) {
+      i += 1
+      if (i < length && (s.charAt(i) == '+' || s.charAt(i) == '-')) i += 1
+      i = skipDigits(s, i)
+    }
+    i == length
+  }
+
+  private def isDate(s: String): Boolean =
+    s.length >= 8 && s.length < 64 && s.charAt(4) == '-' && skipDigits(s, 0) == 4 && {
+      var i = 5
+      while (
+        i < s.length && {
+          val c = s.charAt(i)
+          isDigit(c) || c == '-' || c == ':' || c == '.' || c == '+' || c == ' ' || c == 'T' ||
+          c == 't' || c == 'Z'
+        }
+      ) i += 1
+      i == s.length
+    }
+
+  /** Whether `c` can be written without an escape. PyYAML takes U+2028 and U+2029 for line breaks,
+    * and U+0085 is one in YAML 1.1.
+    */
+  def isPrintable(c: Char): Boolean =
+    c >= ' ' && c < '\u007F' ||
+      c >= '\u00A0' && c != '\u2028' && c != '\u2029' && c != '\uFEFF' && c < '\uFFFE'
+
+  def appendHex(c: Char, sb: java.lang.StringBuilder): Unit = {
+    var shift = 12
+    while (shift >= 0) {
+      sb.append(Character.forDigit((c >> shift) & 0xf, 16))
+      shift -= 4
+    }
+  }
+}

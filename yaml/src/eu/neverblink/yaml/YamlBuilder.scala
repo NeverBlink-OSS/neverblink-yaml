@@ -1,0 +1,75 @@
+package eu.neverblink.yaml
+
+/** Makes the tree of the events it is given, which must be one whole node. */
+final class YamlBuilder extends YamlSink {
+  import YamlBuilder.Open
+
+  private val open = new java.util.ArrayDeque[Open]
+  private var root: Yaml = null
+
+  override def mappingStart(tag: String = null): Unit = open.push(new Open(true, tag))
+
+  override def sequenceStart(tag: String = null): Unit = open.push(new Open(false, tag))
+
+  override def mappingEnd(): Unit = end(isMapping = true)
+
+  override def sequenceEnd(): Unit = end(isMapping = false)
+
+  /** If a key is given twice in a mapping, it keeps its first place and has the last value. */
+  override def key(name: String): Unit = {
+    val top = open.peek
+    if ((top eq null) || !top.isMapping || (top.key ne null))
+      throw new IllegalStateException("A key can't be here")
+    if (name eq null) throw new NullPointerException("A key can't be null")
+    top.key = name
+  }
+
+  override def scalar(text: String, kind: YamlKind, tag: String = null): Unit =
+    add(Yaml.Scalar.make(text, kind.ordinal, tag, 0, 0, 0))
+
+  /** The node of the events so far. Throws an exception if they don't make one whole node. */
+  def result(): Yaml = {
+    if ((root eq null) || !open.isEmpty) throw new IllegalStateException("The node is not whole")
+    root
+  }
+
+  private def end(isMapping: Boolean): Unit = {
+    val top = open.poll()
+    if ((top eq null) || top.isMapping != isMapping || (top.key ne null))
+      throw new IllegalStateException("The end of a collection can't be here")
+    add(top.result())
+  }
+
+  private def add(node: Yaml): Unit = {
+    val top = open.peek
+    if (top eq null) {
+      if (root ne null) throw new IllegalStateException("There already is a whole node")
+      root = node
+    } else if (top.isMapping) {
+      if (top.key eq null) throw new IllegalStateException("Expected a key before the value")
+      top.entries.put(top.key, node)
+      top.key = null
+    } else top.items.add(node)
+  }
+}
+
+object YamlBuilder {
+  private final class Open(val isMapping: Boolean, tag: String) {
+    val items: java.util.ArrayList[Yaml] = if (isMapping) null else new java.util.ArrayList[Yaml]
+    val entries: java.util.LinkedHashMap[String, Yaml] =
+      if (isMapping) new java.util.LinkedHashMap[String, Yaml] else null
+    var key: String = null
+
+    def result(): Yaml =
+      if (isMapping)
+        new Yaml.Mapping(
+          entries.keySet.toArray(Yaml.NoKeys),
+          entries.values.toArray(Yaml.NoNodes),
+          null,
+          tag,
+          0,
+          0,
+        )
+      else new Yaml.Sequence(items.toArray(Yaml.NoNodes), tag, 0, 0)
+  }
+}

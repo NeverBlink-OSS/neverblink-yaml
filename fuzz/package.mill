@@ -1,0 +1,51 @@
+package build.fuzz
+
+import mill.*
+import mill.scalalib.*
+import millbuild.*
+
+/** Coverage-guided fuzzing with Jazzer: `./mill fuzz.fuzz 60` runs for 60 seconds. */
+object `package` extends InternalModule {
+  def moduleDeps = Seq(build.yaml.jvm)
+
+  def mvnDeps = Seq(
+    mvn"com.code-intelligence:jazzer:0.30.0",
+    mvn"com.fasterxml.jackson.core:jackson-databind:2.20.0",
+  )
+
+  private def testSuite = Task.Source(mill.api.BuildCtx.workspaceRoot / "yaml" / "test" / "yaml-test-suite")
+
+  /** The inputs of the official test suite, to start from. */
+  def seeds = Task {
+    os.walk(testSuite().path).filter(p => p.last == "in.yaml" || p.last == "in.json")
+      .zipWithIndex.foreach((p, i) => os.copy(p, Task.dest / s"$i"))
+    PathRef(Task.dest)
+  }
+
+  /** Runs for a number of seconds. Input that fails is left in `out/fuzz/fuzz.dest`, as files named
+    * `crash-*`. The inputs found so far are kept between runs in `corpus` there.
+    */
+  def fuzz(seconds: Int = 60) = Task.Command(persistent = true) {
+    val corpus = Task.dest / "corpus"
+    os.makeDir.all(corpus)
+    os.proc(
+      "java",
+      "-Xmx2g",
+      "-cp",
+      runClasspath().map(_.path).mkString(java.io.File.pathSeparator),
+      "com.code_intelligence.jazzer.Jazzer",
+      "--target_class=eu.neverblink.yaml.fuzz.YamlFuzzer",
+      "--instrumentation_includes=eu.neverblink.yaml.**",
+      s"-max_total_time=$seconds",
+      "-max_len=4096",
+      // An input that takes longer than this is a failure
+      "-timeout=5",
+      s"-dict=${dictionary().path}",
+      corpus,
+      seeds().path,
+    ).call(cwd = Task.dest, stdout = os.Inherit, stderr = os.Inherit)
+    ()
+  }
+
+  def dictionary = Task.Source("yaml.dict")
+}

@@ -1,0 +1,272 @@
+package eu.neverblink.yaml
+
+/** Builds trees from the events of a reader. It keeps the nodes of all open collections in one
+  * array, and copies those of a collection when it ends.
+  */
+private[yaml] final class TreeBuilder(reader: YamlReader, options: YamlOptions) {
+  import TreeBuilder.*
+
+  private var values = new Array[Yaml](32)
+  private var valueCount = 0
+
+  // The keys of the open mappings, with the place of each
+  private var keys = new Array[String](32)
+  private var places = new Array[Long](32)
+  private var keyCount = 0
+
+  // The open collections
+  private var frames = new Array[Frame](8)
+  private var depth = 0
+
+  private var table: Array[Int] = null
+
+  private var anchors: java.util.HashMap[String, Anchor] = null
+
+  /** The nodes read so far, with those that aliases stand for. */
+  private var nodes = 0L
+  private var aliasedNodes = 0L
+
+  /** The next document, or null at the end of the input. */
+  def next(): Yaml =
+    if (reader.next() == YamlEvent.StreamEnd) null
+    else {
+      anchors = null
+      nodes = 0
+      aliasedNodes = 0
+      valueCount = 0
+      keyCount = 0
+      var event = reader.next()
+      while (event != YamlEvent.DocumentEnd) {
+        read(event)
+        event = reader.next()
+      }
+      val root = values(0)
+      values(0) = null
+      root
+    }
+
+  private def read(event: Int): Unit = {
+    val expectsKey = depth > 0 && {
+      val top = frames(depth - 1)
+      top.isMapping && keyCount - top.keys == valueCount - top.values
+    }
+    event match {
+      case YamlEvent.Scalar => if (expectsKey) addKey() else addValue(scalar())
+      case YamlEvent.MappingStart =>
+        if (expectsKey) fail("A key can't be a mapping")
+        open(isMapping = true)
+      case YamlEvent.SequenceStart =>
+        if (expectsKey) fail("A key can't be a sequence")
+        open(isMapping = false)
+      case YamlEvent.Alias =>
+        if (!options.aliases) fail("Aliases are not allowed here")
+        val anchor = if (anchors eq null) null else anchors.get(reader.text)
+        if (anchor eq null) fail("There is no anchor with this name before the alias")
+        nodes += anchor.nodes
+        aliasedNodes += anchor.nodes
+        if (aliasedNodes > options.maxAliasedNodes)
+          fail(s"The aliases stand for more than ${options.maxAliasedNodes} nodes")
+        if (expectsKey)
+          anchor.node match {
+            case s: Yaml.Scalar if s.kind != YamlKind.Null => addKey(s.text)
+            case _ => fail("A key must be a scalar other than null")
+          }
+        else addValue(anchor.node)
+      case _ => close()
+    }
+  }
+
+  private def addValue(node: Yaml): Unit = {
+    if (valueCount == values.length) values = java.util.Arrays.copyOf(values, valueCount * 2)
+    values(valueCount) = node
+    valueCount += 1
+  }
+
+  private def addKey(): Unit = {
+    if (reader.style == YamlStyle.Plain && (reader.tag eq null) && (reader.anchor eq null)) {
+      // The usual key, which needs no node
+      nodes += 1
+      if (Scalars.kindOf(reader.text) == Scalars.Null) fail("A key can't be null")
+      if (reader.text == "<<") fail("Merge keys are not supported. Quote '<<' to use it as a key")
+    } else {
+      if (scalar().kind == YamlKind.Null) fail("A key can't be null")
+      if ((reader.tag ne null) && isCustom(reader.tag)) fail("A key can't have a custom tag")
+    }
+    addKey(reader.text)
+  }
+
+  private def addKey(key: String): Unit = {
+    if (keyCount == keys.length) {
+      keys = java.util.Arrays.copyOf(keys, keyCount * 2)
+      places = java.util.Arrays.copyOf(places, keyCount * 2)
+    }
+    keys(keyCount) = key
+    places(keyCount) = reader.line.toLong << 32 | reader.column
+    keyCount += 1
+  }
+
+  private def scalar(): Yaml.Scalar = {
+    val text = reader.text
+    val tag = reader.tag
+    val plain = reader.style == YamlStyle.Plain
+    var custom: String = null
+    val kind =
+      if (tag eq null) if (plain) Scalars.kindOf(text) else Scalars.Str
+      else
+        tag match {
+          case YamlTag.NonSpecific | YamlTag.Str => Scalars.Str
+          case YamlTag.Int => checkKind(text, Scalars.Int, "an integer")
+          case YamlTag.Float =>
+            if (Scalars.kindOf(text) != Scalars.Int) checkKind(text, Scalars.Float, "a number")
+            Scalars.Float
+          case YamlTag.Bool => checkKind(text, Scalars.Bool, "a boolean")
+          case YamlTag.Null => checkKind(text, Scalars.Null, "null")
+          case YamlTag.Seq | YamlTag.Map => fail("The tag doesn't match the value")
+          case _ =>
+            checkTag(tag)
+            custom = tag
+            if (plain) Scalars.kindOf(text) else Scalars.Str
+        }
+    val node = Yaml.Scalar.make(text, kind, custom, reader.line, reader.column, reader.width)
+    nodes += 1
+    if (reader.anchor ne null) addAnchor(reader.anchor, node, 1)
+    node
+  }
+
+  private def checkKind(text: String, kind: Int, name: String): Int = {
+    if (Scalars.kindOf(text) != kind) fail(s"The tag says that this is $name, but it is not")
+    kind
+  }
+
+  private def isCustom(tag: String): Boolean =
+    tag != YamlTag.NonSpecific && !(tag.startsWith(YamlTag.Prefix) && !options.tags(tag))
+
+  private def checkTag(tag: String): Unit =
+    if (!options.tags(tag)) fail(s"The tag ${YamlError.quote(tag)} is not allowed here")
+
+  private def open(isMapping: Boolean): Unit = {
+    if (depth == frames.length) frames = java.util.Arrays.copyOf(frames, depth * 2)
+    var frame = frames(depth)
+    if (frame eq null) {
+      frame = new Frame
+      frames(depth) = frame
+    }
+    depth += 1
+    if ((reader.anchor ne null) && !options.aliases) fail("Anchors are not allowed here")
+    val tag = reader.tag
+    frame.tag =
+      if (
+        (tag eq null) || tag == YamlTag.NonSpecific ||
+        tag == (if (isMapping) YamlTag.Map else YamlTag.Seq)
+      ) null
+      else {
+        checkTag(tag)
+        tag
+      }
+    frame.isMapping = isMapping
+    frame.values = valueCount
+    frame.keys = keyCount
+    frame.nodes = nodes
+    frame.anchor = reader.anchor
+    frame.line = reader.line
+    frame.column = reader.column
+    nodes += 1
+  }
+
+  private def close(): Unit = {
+    depth -= 1
+    val frame = frames(depth)
+    val from = frame.values
+    val children =
+      if (from == valueCount) Yaml.NoNodes
+      else java.util.Arrays.copyOfRange(values, from, valueCount)
+    val node =
+      if (frame.isMapping) {
+        checkUnique(frame.keys)
+        val node =
+          if (from == valueCount)
+            new Yaml.Mapping(Yaml.NoKeys, children, null, frame.tag, frame.line, frame.column)
+          else
+            new Yaml.Mapping(
+              java.util.Arrays.copyOfRange(keys, frame.keys, keyCount),
+              children,
+              java.util.Arrays.copyOfRange(places, frame.keys, keyCount),
+              frame.tag,
+              frame.line,
+              frame.column,
+            )
+        keyCount = frame.keys
+        node
+      } else new Yaml.Sequence(children, frame.tag, frame.line, frame.column)
+    valueCount = from
+    if (frame.anchor ne null) addAnchor(frame.anchor, node, nodes - frame.nodes)
+    addValue(node)
+  }
+
+  private def addAnchor(name: String, node: Yaml, nodes: Long): Unit = {
+    if (!options.aliases) fail("Anchors are not allowed here")
+    if (anchors eq null) anchors = new java.util.HashMap[String, Anchor]
+    anchors.put(name, new Anchor(node, nodes))
+  }
+
+  /** Fails if the keys from `from` on have a duplicate. */
+  private def checkUnique(from: Int): Unit = {
+    val keys = this.keys
+    val n = keyCount - from
+    if (n <= Keys.Few) {
+      var i = from + 1
+      while (i < keyCount) {
+        val key = keys(i)
+        val hash = key.hashCode
+        var j = from
+        while (j < i) {
+          if (keys(j).hashCode == hash && keys(j) == key) failDuplicate(j, i)
+          j += 1
+        }
+        i += 1
+      }
+    } else {
+      val size = Keys.tableSize(n)
+      if ((table eq null) || table.length < size) table = new Array[Int](size)
+      else java.util.Arrays.fill(table, 0, size, 0)
+      val duplicate = Keys.fill(keys, from, keyCount, table, size)
+      if (duplicate == Keys.TooSlow) {
+        val order = Keys.sort(keys, from, keyCount)
+        var i = 1
+        while (i < n) {
+          val a = from + order(i - 1)
+          val b = from + order(i)
+          if (keys(a) == keys(b)) failDuplicate(a, b)
+          i += 1
+        }
+      } else if (duplicate != Keys.Unique)
+        failDuplicate(keys.indexOf(keys(duplicate), from), duplicate)
+    }
+  }
+
+  private def failDuplicate(first: Int, second: Int): Nothing =
+    throw YamlError(
+      s"The key ${YamlError.quote(keys(second))} is already on line ${places(first) >>> 32}",
+      (places(second) >>> 32).toInt,
+      places(second).toInt,
+    )
+
+  private def fail(problem: String): Nothing = throw YamlError(problem, reader.line, reader.column)
+}
+
+private object TreeBuilder {
+
+  /** An open collection. */
+  final class Frame {
+    var isMapping = false
+    var values = 0
+    var keys = 0
+    var nodes = 0L
+    var anchor: String = null
+    var tag: String = null
+    var line = 0
+    var column = 0
+  }
+
+  final class Anchor(val node: Yaml, val nodes: Long)
+}

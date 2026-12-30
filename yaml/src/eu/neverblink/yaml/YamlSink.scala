@@ -1,0 +1,80 @@
+package eu.neverblink.yaml
+
+/** Takes a YAML document as events. In a mapping, [[key]] comes before each value. */
+trait YamlSink {
+  def mappingStart(tag: String = null): Unit
+  def mappingEnd(): Unit
+  def sequenceStart(tag: String = null): Unit
+  def sequenceEnd(): Unit
+  def key(name: String): Unit
+
+  /** @param text
+    *   the text of the value
+    * @param kind
+    *   its type
+    * @param tag
+    *   its custom tag, such as `!template`, or null
+    */
+  def scalar(text: String, kind: YamlKind, tag: String = null): Unit
+
+  /** A string, or null if `value` is null. */
+  final def string(value: String): Unit =
+    if (value eq null) nullValue() else scalar(value, YamlKind.Str)
+
+  final def bool(value: Boolean): Unit = scalar(if (value) "true" else "false", YamlKind.Bool)
+
+  final def int(value: Long): Unit = scalar(value.toString, YamlKind.Int)
+
+  final def nullValue(): Unit = scalar("null", YamlKind.Null)
+
+  /** Gives the events of a whole node. */
+  final def node(root: Yaml): Unit = {
+    // The open collections and the next child of each. No recursion, as a tree made in code can be
+    // deeper than the stack.
+    var open: Array[Yaml] = null
+    var next: Array[Int] = null
+    var depth = 0
+
+    var node = root
+    while (node ne null) {
+      node match {
+        case s: Yaml.Scalar => scalar(s.text, s.kind, s.tag)
+        case _ =>
+          if (open eq null) {
+            open = new Array[Yaml](8)
+            next = new Array[Int](8)
+          } else if (depth == open.length) {
+            open = java.util.Arrays.copyOf(open, depth * 2)
+            next = java.util.Arrays.copyOf(next, depth * 2)
+          }
+          open(depth) = node
+          next(depth) = 0
+          depth += 1
+          if (node.isInstanceOf[Yaml.Mapping]) mappingStart(node.tag) else sequenceStart(node.tag)
+      }
+      node = null
+      while ((node eq null) && depth > 0) {
+        val top = depth - 1
+        val i = next(top)
+        next(top) = i + 1
+        open(top) match {
+          case m: Yaml.Mapping =>
+            if (i < m.size) {
+              key(m.keyAt(i))
+              node = m.valueAt(i)
+            } else {
+              mappingEnd()
+              depth = top
+            }
+          case s: Yaml.Sequence =>
+            if (i < s.size) node = s.valueAt(i)
+            else {
+              sequenceEnd()
+              depth = top
+            }
+          case _: Yaml.Scalar => depth = top
+        }
+      }
+    }
+  }
+}

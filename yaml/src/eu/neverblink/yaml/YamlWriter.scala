@@ -1,0 +1,276 @@
+package eu.neverblink.yaml
+
+import java.io.Writer
+import scala.annotation.switch
+
+/** Writes YAML to `out` as the events come. Call [[flush]] at the end.
+  *
+  * There is one style: collections in blocks, indented by two spaces, and strings plain or in
+  * double quotes. Other YAML parsers, also ones for YAML 1.1 such as PyYAML, read the same data
+  * from it.
+  */
+final class YamlWriter(out: Writer, bufferSize: Int = 4 * 1024) extends YamlSink {
+  import YamlWriter.*
+
+  private val buffer = new Array[Char](math.max(bufferSize, 16))
+  private var pos = 0
+
+  /** Whether each open collection is a mapping, innermost last. */
+  private var frames = new Array[Boolean](16)
+  private var depth = 0
+
+  private var indent = 0
+
+  /** Whether `- ` was just written, so an entry goes on the same line. */
+  private var afterDash = false
+
+  /** A collection that was started, and may turn out to be empty. */
+  private var pending = NoPending
+  private var pendingTag: String = null
+
+  override def mappingStart(tag: String = null): Unit = start(PendingMapping, tag)
+
+  override def sequenceStart(tag: String = null): Unit = start(PendingSequence, tag)
+
+  override def mappingEnd(): Unit = end("{}")
+
+  override def sequenceEnd(): Unit = end("[]")
+
+  override def key(name: String): Unit = {
+    openPending()
+    entryStart()
+    val quoted = Scalars.needsQuotes(name)
+    if (name.length > MaxShortKey && (if (quoted) quotedLength(name) else name.length) > MaxKey) {
+      put("? ")
+      if (quoted) doubleQuoted(name) else put(name)
+      put('\n')
+      spaces(indent)
+    } else if (quoted) doubleQuoted(name)
+    else put(name)
+    put(':')
+  }
+
+  override def scalar(text: String, kind: YamlKind, tag: String = null): Unit = {
+    openPending()
+    valueStart()
+    if (tag ne null) {
+      put(tagText(tag))
+      put(' ')
+    }
+    if (kind == YamlKind.Str) if (Scalars.needsQuotes(text)) doubleQuoted(text) else put(text)
+    else if (kind == YamlKind.Null) put("null")
+    else if (Scalars.kindOf(text) == kind.ordinal) put(text)
+    else {
+      // The text would read back as something else, so its type is written too
+      if (tag eq null)
+        put(kind match {
+          case YamlKind.Int => "!!int "
+          case YamlKind.Float => "!!float "
+          case _ => "!!bool "
+        })
+      doubleQuoted(text)
+    }
+    put('\n')
+  }
+
+  /** Writes all that was given so far to `out`, and flushes it. */
+  def flush(): Unit = {
+    flushBuffer()
+    out.flush()
+  }
+
+  private def start(kind: Int, tag: String): Unit = {
+    openPending()
+    pending = kind
+    pendingTag = tag
+  }
+
+  /** Writes the start of a collection that is not empty. */
+  private def openPending(): Unit = if (pending != NoPending) {
+    if (depth > 0) {
+      if (frames(depth - 1)) {
+        tagAfterSpace()
+        put('\n')
+      } else {
+        entryStart()
+        put('-')
+        if (pendingTag ne null) {
+          tagAfterSpace()
+          put('\n')
+        } else afterDash = true
+      }
+      indent += 2
+    } else if (pendingTag ne null) {
+      put(tagText(pendingTag))
+      put('\n')
+    }
+    if (depth == frames.length) frames = java.util.Arrays.copyOf(frames, depth * 2)
+    frames(depth) = pending == PendingMapping
+    depth += 1
+    pending = NoPending
+    pendingTag = null
+  }
+
+  private def tagAfterSpace(): Unit = if (pendingTag ne null) {
+    put(' ')
+    put(tagText(pendingTag))
+  }
+
+  private def end(empty: String): Unit =
+    if (pending != NoPending) {
+      pending = NoPending
+      valueStart()
+      if (pendingTag ne null) {
+        put(tagText(pendingTag))
+        put(' ')
+        pendingTag = null
+      }
+      put(empty)
+      put('\n')
+    } else {
+      depth -= 1
+      if (depth > 0) indent -= 2
+    }
+
+  /** Writes what comes before a value that is on one line. */
+  private def valueStart(): Unit = if (depth > 0) {
+    if (!frames(depth - 1)) {
+      entryStart()
+      put('-')
+    }
+    put(' ')
+  }
+
+  private def entryStart(): Unit =
+    if (afterDash) {
+      put(' ')
+      afterDash = false
+    } else spaces(indent)
+
+  private def tagText(tag: String): String =
+    if (tag.startsWith(YamlTag.Prefix) && isTagSuffix(tag, YamlTag.Prefix.length))
+      "!!".concat(tag.substring(YamlTag.Prefix.length))
+    else if (tag.startsWith("!") && isTagSuffix(tag, 1)) tag
+    else {
+      val sb = new java.lang.StringBuilder("!<")
+      tag.getBytes(java.nio.charset.StandardCharsets.UTF_8).foreach { b =>
+        if (b > 0 && isTagChar(b.toChar)) sb.append(b.toChar)
+        else
+          sb.append('%')
+            .append(Character.forDigit((b >> 4) & 0xf, 16))
+            .append(Character.forDigit(b & 0xf, 16))
+      }
+      sb.append('>').toString
+    }
+
+  private def isTagSuffix(tag: String, from: Int): Boolean =
+    from < tag.length && (from until tag.length).forall(i => isTagChar(tag.charAt(i)))
+
+  private def isTagChar(c: Char): Boolean =
+    c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '_' ||
+      c == '.' || c == ':' || c == '/' || c == '#' || c == '@' || c == '+'
+
+  private def doubleQuoted(s: String): Unit = {
+    put('"')
+    val length = s.length
+    var i = 0
+    while (i < length) {
+      // The part up to the next character that needs an escape
+      val from = i
+      while (i < length && !needsEscape(s, i)) i += 1
+      put(s, from, i)
+      if (i < length) {
+        val c = s.charAt(i)
+        (c: @switch) match {
+          case '"' => put("\\\"")
+          case '\\' => put("\\\\")
+          case '\n' => put("\\n")
+          case '\r' => put("\\r")
+          case '\t' => put("\\t")
+          case '\b' => put("\\b")
+          case '\f' => put("\\f")
+          case _ =>
+            // Half of a surrogate pair is not a character, and can't be encoded
+            if (Character.isSurrogate(c)) put('\uFFFD')
+            else {
+              put("\\u")
+              var shift = 12
+              while (shift >= 0) {
+                put(Character.forDigit((c >> shift) & 0xf, 16))
+                shift -= 4
+              }
+            }
+        }
+        i += 1
+      }
+    }
+    put('"')
+  }
+
+  private def needsEscape(s: String, i: Int): Boolean = {
+    val c = s.charAt(i)
+    c < ' ' || c == '"' || c == '\\' ||
+    c >= '\u007F' && (!Scalars.isPrintable(c) || Character.isSurrogate(c) && !Scalars.isPair(s, i))
+  }
+
+  private def quotedLength(s: String): Int = {
+    var length = 2
+    var i = 0
+    while (i < s.length) {
+      length += (
+        if (!needsEscape(s, i)) 1
+        else
+          s.charAt(i) match {
+            case '"' | '\\' | '\n' | '\r' | '\t' | '\b' | '\f' => 2
+            case _ => 6
+          }
+      )
+      i += 1
+    }
+    length
+  }
+
+  private def spaces(n: Int): Unit = {
+    var i = n
+    while (i > 0) {
+      put(' ')
+      i -= 1
+    }
+  }
+
+  private def put(c: Char): Unit = {
+    if (pos == buffer.length) flushBuffer()
+    buffer(pos) = c
+    pos += 1
+  }
+
+  private def put(s: String): Unit = put(s, 0, s.length)
+
+  private def put(s: String, from: Int, until: Int): Unit = {
+    var i = from
+    while (i < until) {
+      if (pos == buffer.length) flushBuffer()
+      val n = math.min(until - i, buffer.length - pos)
+      s.getChars(i, i + n, buffer, pos)
+      pos += n
+      i += n
+    }
+  }
+
+  private def flushBuffer(): Unit = if (pos > 0) {
+    out.write(buffer, 0, pos)
+    pos = 0
+  }
+}
+
+object YamlWriter {
+  private final val NoPending = 0
+  private final val PendingMapping = 1
+  private final val PendingSequence = 2
+
+  /** The most characters of a key without `?`, from the YAML spec. */
+  private final val MaxKey = 1024
+
+  /** A key up to this length is within [[MaxKey]] even if each character needs an escape. */
+  private final val MaxShortKey = (MaxKey - 2) / 6
+}

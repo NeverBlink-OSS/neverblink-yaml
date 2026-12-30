@@ -1,0 +1,9 @@
+//| mill-version: 1.4.2
+//| mvnDeps:
+//| - com.lihaoyi::mill-contrib-jmh:$MILL_VERSION
+
+package build
+
+import mill.*
+
+object `package` extends Module

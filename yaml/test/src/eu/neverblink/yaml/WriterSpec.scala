@@ -1,0 +1,280 @@
+package eu.neverblink.yaml
+
+import org.scalatest.matchers.should.Matchers
+import org.scalatest.wordspec.AnyWordSpec
+import org.scalatestplus.scalacheck.ScalaCheckPropertyChecks
+
+class WriterSpec extends AnyWordSpec, Matchers, ScalaCheckPropertyChecks {
+  import YamlGen.*
+
+  private def toJson(node: Yaml): ujson.Value = node match {
+    case s: Yaml.Scalar =>
+      s.kind match {
+        case YamlKind.Null => ujson.Null
+        case YamlKind.Bool => ujson.Bool(s.asBoolean.get)
+        case YamlKind.Int | YamlKind.Float if s.asDouble.exists(d => !d.isInfinite) =>
+          ujson.Num(s.asDouble.get)
+        case _ => ujson.Str(s.text)
+      }
+    case s: Yaml.Sequence => ujson.Arr.from(s.items.map(toJson))
+    case m: Yaml.Mapping => ujson.Obj.from(m.entries.map((k, v) => k -> toJson(v)))
+  }
+
+  "YamlWriter" should {
+    "write nested collections" in {
+      Yaml.read(
+        "{a: [], b: {}, c: [[], {}, [1, [2]], {d: 1, e: {f: ~}}], g: [{h: [x]}]}",
+      ).write shouldBe
+        """a: []
+          |b: {}
+          |c:
+          |  - []
+          |  - {}
+          |  - - 1
+          |    - - 2
+          |  - d: 1
+          |    e:
+          |      f: null
+          |g:
+          |  - h:
+          |      - x
+          |""".stripMargin
+      Yaml.seq().write shouldBe "[]\n"
+      Yaml.Mapping.empty.write shouldBe "{}\n"
+      Yaml.string("a").write shouldBe "a\n"
+    }
+
+    "quote strings that would read back as something else" in {
+      val quoted = Seq(
+        "",
+        " a",
+        "a ",
+        "a: b",
+        "a:",
+        "a #b",
+        "- a",
+        "-",
+        "? a",
+        "?",
+        ": a",
+        "---",
+        "...",
+        "--- a",
+        "#a",
+        "[a",
+        "]",
+        "{a",
+        "}",
+        ",a",
+        "&a",
+        "*a",
+        "!a",
+        "|",
+        ">",
+        "'a",
+        "\"a",
+        "%a",
+        "@a",
+        "`a",
+        "null",
+        "~",
+        "true",
+        "False",
+        "1",
+        "-1",
+        "1.5",
+        ".5",
+        ".inf",
+        ".nan",
+        "0x1F",
+        "0o17",
+        "1e3",
+        "a\nb",
+        "a\tb",
+        "a\rb",
+        "\u0000",
+        "\u0085",
+        "\u2028",
+        "\u2029",
+        "\uFEFF",
+        "\uFFFE",
+        // For YAML 1.1
+        "yes",
+        "No",
+        "ON",
+        "off",
+        "1_000",
+        "0b11",
+        "017",
+        "1:30",
+        "2001-12-14",
+        "<<",
+        "=",
+        "2001-12-14 21:59:43.10 -5",
+        "0x_1",
+        "1_0.5",
+        "190:20:30.15",
+      )
+      for (s <- quoted) withClue(s"'$s': ")(Yaml.string(s).write should startWith("\""))
+    }
+
+    "write other strings plain" in {
+      val plain = Seq(
+        "a",
+        "a b",
+        "a:b",
+        "a#b",
+        "-a",
+        "?a",
+        ":a",
+        "https://example.org/#x",
+        "ex:name",
+        "1.0.0",
+        "v1",
+        "1a",
+        "a'b",
+        "a\"b",
+        "a\\b",
+        "a, b",
+        "a [b]",
+        "é",
+        "\uD83D\uDE00",
+        "nullable",
+        "y",
+        "n",
+        "yes!",
+        "----",
+        "-x-",
+        "...a",
+        "+",
+        "1-2",
+        "2001-12-14x",
+        "<",
+        "==",
+        "0xyz",
+        ".a",
+      )
+      for (s <- plain) withClue(s"'$s': ")(Yaml.string(s).write shouldBe s + "\n")
+    }
+
+    "quote keys as it does strings" in {
+      Yaml.map(Seq("yes", "1", "a: b", "", "a", "--- a").map(_ -> Yaml.nullValue)*).write shouldBe
+        "\"yes\": null\n\"1\": null\n\"a: b\": null\n\"\": null\na: null\n\"--- a\": null\n"
+    }
+
+    "write long keys with '?'" in {
+      val node = Yaml.map("a" * 1025 -> Yaml.int(1), "\n" * 512 -> Yaml.seq(Yaml.int(2)))
+      node.write shouldBe
+        s"? ${"a" * 1025}\n: 1\n? \"${"\\n" * 512}\"\n:\n  - 2\n"
+      Yaml.read(node.write) shouldBe node
+      val short = Yaml.map("a" * 1024 -> Yaml.int(1), "\n" * 511 -> Yaml.int(1))
+      short.write should not include "?"
+      Yaml.read(short.write) shouldBe short
+    }
+
+    "write a character for half of a surrogate pair" in {
+      Yaml.string("a\uD83D").write shouldBe "\"a\uFFFD\"\n"
+      Yaml.string("\uDE00\uD83D\uDE00").write shouldBe "\"\uFFFD\uD83D\uDE00\"\n"
+    }
+
+    "not let the text of a number change the document" in {
+      val out = new java.io.StringWriter
+      val writer = new YamlWriter(out)
+      writer.mappingStart()
+      writer.key("a")
+      writer.scalar("1\nb: 2", YamlKind.Int)
+      writer.mappingEnd()
+      writer.flush()
+      out.toString shouldBe "a: !!int \"1\\nb: 2\"\n"
+    }
+
+    "quote every string that PyYAML reads as another type" in {
+      // The patterns of PyYAML's implicit resolvers
+      val pyYaml = Seq(
+        "yes|Yes|YES|no|No|NO|true|True|TRUE|false|False|FALSE|on|On|ON|off|Off|OFF",
+        "[-+]?(?:[0-9][0-9_]*)\\.[0-9_]*(?:[eE][-+][0-9]+)?|\\.[0-9][0-9_]*(?:[eE][-+][0-9]+)?" +
+          "|[-+]?[0-9][0-9_]*(?::[0-5]?[0-9])+\\.[0-9_]*|[-+]?\\.(?:inf|Inf|INF)|\\.(?:nan|NaN|NAN)",
+        "[-+]?0b[0-1_]+|[-+]?0[0-7_]+|[-+]?(?:0|[1-9][0-9_]*)|[-+]?0x[0-9a-fA-F_]+" +
+          "|[-+]?[1-9][0-9_]*(?::[0-5]?[0-9])+",
+        "<<|=|~|null|Null|NULL|",
+        "[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]" +
+          "|[0-9][0-9][0-9][0-9]-[0-9][0-9]?-[0-9][0-9]?(?:[Tt]|[ \\t]+)[0-9][0-9]?" +
+          ":[0-9][0-9]:[0-9][0-9](?:\\.[0-9]*)?(?:[ \\t]*(?:Z|[-+][0-9][0-9]?(?::[0-9][0-9])?))?",
+      ).mkString("|").r
+      forAll(numberLike, minSuccessful(20000)) { s =>
+        if (pyYaml.matches(s)) withClue(s"'$s': ")(Scalars.needsQuotes(s) shouldBe true)
+      }
+    }
+
+    "write what reads back the same" in {
+      forAll(node(4), minSuccessful(3000)) { n =>
+        val text = n.write
+        val read = Yaml.read(text)
+        read shouldBe n
+        // Equality doesn't see the order of keys
+        read.write shouldBe text
+      }
+    }
+
+    "write the same with a small buffer" in {
+      forAll(node(3), minSuccessful(500)) { n =>
+        val out = new java.io.StringWriter
+        val writer = new YamlWriter(out, 1)
+        writer.node(n)
+        writer.flush()
+        out.toString shouldBe n.write
+      }
+    }
+  }
+
+  "YamlBuilder" should {
+    "make the tree of the events" in {
+      forAll(node(4), minSuccessful(500)) { n =>
+        val builder = new YamlBuilder
+        builder.node(n)
+        builder.result() shouldBe n
+      }
+    }
+
+    "refuse events in a wrong order" in {
+      def refuse(emit: YamlBuilder => Unit) =
+        an[IllegalStateException] should be thrownBy {
+          val builder = new YamlBuilder
+          emit(builder)
+          builder.result()
+        }
+      refuse(_ => ())
+      refuse(_.key("a"))
+      refuse(_.mappingEnd())
+      refuse(_.sequenceStart())
+      refuse { b => b.string("a"); b.string("b") }
+      refuse { b => b.mappingStart(); b.string("a") }
+      refuse { b => b.mappingStart(); b.key("a"); b.mappingEnd() }
+      refuse { b => b.mappingStart(); b.key("a"); b.key("b") }
+      refuse { b => b.mappingStart(); b.sequenceEnd() }
+    }
+  }
+
+  "YamlReader" should {
+    "read JSON as a JSON parser does" in {
+      forAll(node(4), minSuccessful(2000)) { n =>
+        val json = toJson(n)
+        for (indent <- Seq(-1, 0, 2)) {
+          val text = json.render(indent, escapeUnicode = indent == 0)
+          toJson(Yaml.read(text)) shouldBe json
+          toJson(Yaml.read(text.replace("\n ", "\n\t"))) shouldBe json
+        }
+      }
+    }
+
+    "read any text or refuse it with a YamlError" in {
+      forAll(yamlLike, minSuccessful(20000)) { text =>
+        val whole = Events.orError(YamlReader(text))
+        Events.orError(YamlReader.from(new Events.Chunks(text, 1))) shouldBe whole
+        Yaml.parse(text, YamlOptions(aliases = true, tags = Set("!t"))).foreach { n =>
+          Yaml.read(n.write, YamlOptions(tags = Set("!t"))) shouldBe n
+        }
+      }
+    }
+  }
+}
