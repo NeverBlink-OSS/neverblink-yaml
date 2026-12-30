@@ -333,6 +333,8 @@ class YamlSpec extends AnyWordSpec, Matchers {
       Yaml.read("[012, 0o17, 1e3, -.5]") shouldBe Yaml.read("[12, 0xf, 1.0e+3, -0.5]")
       Yaml.read("[012, 0o17]").hashCode shouldBe Yaml.read("[12, 0xf]").hashCode
       Yaml.read("1.0") should not be Yaml.read("1.00")
+      val tagged = Seq("!a", "!b").map(Yaml.Scalar.tagged(_, "x"))
+      tagged.distinctBy(_.hashCode).size shouldBe 2
     }
   }
 

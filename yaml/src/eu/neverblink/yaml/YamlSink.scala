@@ -1,10 +1,10 @@
 package eu.neverblink.yaml
 
-/** Receives a YAML document as events. In a mapping, call [[key]] before each value. Events in a
-  * wrong order throw an `IllegalStateException`.
+/** Receives a YAML document as events. In a mapping, call [[key]] before each value. The methods
+  * throw an `IllegalStateException` if an event is out of order.
   *
-  * A tag must be null or a custom tag, such as `!template`. Other tags throw an
-  * `IllegalArgumentException`.
+  * A tag must be null or a custom tag, such as `!template`. The methods throw an
+  * `IllegalArgumentException` for other tags.
   */
 trait YamlSink {
   def mappingStart(tag: String = null): Unit

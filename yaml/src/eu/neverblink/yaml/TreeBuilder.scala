@@ -72,7 +72,7 @@ private[yaml] final class TreeBuilder(reader: YamlReader, options: YamlOptions) 
         if (expectsKey)
           anchor.node match {
             case s: Yaml.Scalar if s.tag ne null => fail("A key can't have a custom tag")
-            case s: Yaml.Scalar if s.text.length > YamlReader.MaxKey =>
+            case s: Yaml.Scalar if YamlReader.isLongerThan(s.text, YamlReader.MaxKey) =>
               // Comparing such keys in many mappings would take too much time
               fail(s"An alias as a key can't have more than ${YamlReader.MaxKey} characters")
             case s: Yaml.Scalar if s.kind != YamlKind.Null => addKey(s.text)

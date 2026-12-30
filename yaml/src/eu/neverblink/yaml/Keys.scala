@@ -33,7 +33,7 @@ private[yaml] final class Keys private (table: Array[Int], sorted: Array[Int]) {
 
 private[yaml] object Keys {
 
-  /** The maximum number of keys for which comparing with each key is faster than a hash table. */
+  /** The maximum number of keys for a linear search. For more keys, a hash table is faster. */
   final val Few = 8
 
   def apply(keys: Array[String]): Keys = {

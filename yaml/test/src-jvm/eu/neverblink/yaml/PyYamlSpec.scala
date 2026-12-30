@@ -5,42 +5,63 @@ import org.scalacheck.rng.Seed
 import org.scalatest.matchers.should.Matchers
 import org.scalatest.wordspec.AnyWordSpec
 
-import java.nio.charset.StandardCharsets.UTF_8
+import java.nio.file.Files
+import java.util.concurrent.TimeUnit
 
 /** Reads the output of the writer with PyYAML, a YAML 1.1 parser. The tests are skipped if Python
   * or PyYAML is missing, unless `REQUIRE_PYYAML` is set.
   */
 class PyYamlSpec extends AnyWordSpec, Matchers {
 
-  // The script returns mappings as lists of pairs, to keep the type and order of the keys
+  // The script returns numbers with their type, and mappings as lists of pairs to keep the order
   private val script =
     """import json, sys, yaml
       |class Loader(yaml.SafeLoader): pass
+      |class Pairs(list): pass
       |def pairs(loader, node):
-      |    return {"map": [[loader.construct_object(k, True), loader.construct_object(v, True)]
-      |                    for k, v in node.value]}
+      |    return Pairs((loader.construct_object(k, True), loader.construct_object(v, True))
+      |                 for k, v in node.value)
       |Loader.add_constructor("tag:yaml.org,2002:map", pairs)
+      |def show(value):
+      |    if value is None or isinstance(value, (bool, str)): return value
+      |    if isinstance(value, int): return {"int": str(value)}
+      |    if isinstance(value, float): return {"float": value}
+      |    if isinstance(value, Pairs): return {"map": [[show(k), show(v)] for k, v in value]}
+      |    if isinstance(value, list): return [show(v) for v in value]
+      |    return "OTHER " + repr(value)
       |def read(text):
-      |    try: return yaml.load(text, Loader)
+      |    try: return show(yaml.load(text, Loader))
       |    except Exception as e: return "ERROR " + str(e)
-      |json.dump([read(text) for text in json.load(sys.stdin)], sys.stdout, default=repr)
+      |json.dump([read(text) for text in json.load(sys.stdin)], sys.stdout)
       |""".stripMargin
 
-  private def run(args: Seq[String], input: String): Option[String] =
+  /** Runs a command. Returns its output, or `None` if it is missing or fails. */
+  private def run(args: Seq[String], input: String): Option[String] = {
+    val in = Files.createTempFile("neverblink-yaml", ".in")
+    val out = Files.createTempFile("neverblink-yaml", ".out")
     try {
-      val process = new ProcessBuilder(args*).redirectError(ProcessBuilder.Redirect.INHERIT).start()
-      process.getOutputStream.write(input.getBytes(UTF_8))
-      process.getOutputStream.close()
-      val output = new String(process.getInputStream.readAllBytes(), UTF_8)
-      Option.when(process.waitFor() == 0)(output)
+      Files.writeString(in, input)
+      val process = new ProcessBuilder(args*).redirectError(ProcessBuilder.Redirect.INHERIT)
+        .redirectInput(in.toFile).redirectOutput(out.toFile).start()
+      if (!process.waitFor(2, TimeUnit.MINUTES)) {
+        process.destroyForcibly()
+        fail(s"${args.head} didn't finish in two minutes")
+      }
+      Option.when(process.exitValue == 0)(Files.readString(out))
     } catch { case _: java.io.IOException => None }
+    finally {
+      Files.deleteIfExists(in)
+      Files.deleteIfExists(out)
+    }
+  }
 
   private def toJson(node: Yaml): ujson.Value = node match {
     case s: Yaml.Scalar =>
       s.kind match {
         case YamlKind.Null => ujson.Null
         case YamlKind.Bool => ujson.Bool(s.asBoolean.get)
-        case YamlKind.Int | YamlKind.Float => ujson.Num(s.asDouble.get)
+        case YamlKind.Int => ujson.Obj("int" -> s.asBigDecimal.get.toBigInt.toString)
+        case YamlKind.Float => ujson.Obj("float" -> s.asDouble.get)
         case YamlKind.Str => ujson.Str(s.text)
       }
     case s: Yaml.Sequence => ujson.Arr.from(s.items.map(toJson))

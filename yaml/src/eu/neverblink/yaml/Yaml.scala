@@ -341,8 +341,8 @@ object Yaml {
 
   /** A string, number, boolean or null. A scalar with a custom tag is always a string.
     *
-    * Equality ignores differences such as leading zeros in numbers, so `012` equals `12`. It
-    * doesn't compare values, so `1.0` doesn't equal `1.00`.
+    * Equality ignores leading zeros in decimal integers, so `012` equals `12`. It doesn't ignore
+    * decimal places, so `1.0` doesn't equal `1.00`.
     *
     * @param text
     *   the text of the value as in the document, without quotes and escapes
@@ -374,8 +374,7 @@ object Yaml {
     override def asBoolean: Option[Boolean] =
       if (kindOrdinal == Scalars.Bool) Some(isTrue) else None
 
-    /** Returns the text to compare. Leading zeros and similar differences in numbers are removed.
-      */
+    /** Returns the text for equality. It is the same for `012` and `12`. */
     private[Yaml] def comparedText: String = {
       val isNumber = kindOrdinal == Scalars.Int || kindOrdinal == Scalars.Float
       if (isNumber && Scalars.kindOf(text) == kindOrdinal)
@@ -770,7 +769,7 @@ object Yaml {
           }
           5
       }
-      sum += mix(path, content)
+      sum += mix(path, if (node.tag eq null) content else mix(content, node.tag.hashCode))
     }
     sum
   }

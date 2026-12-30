@@ -83,7 +83,7 @@ writer.flush()
 - Types follow YAML 1.2. So `yes` and `on` are strings, and `012` is 12.
 - A closing `]` or `}` may have the same indentation as its key, as in formatted JSON. The spec requires more indentation, but most parsers accept this too.
 - The end of a file counts as a line break in a block scalar (`|` or `>`), as the test suite requires. For example, `"|\n  x"` is read as `"x\n"`, and `"|-\n  x"` as `"x"`. PyYAML reads both as `"x"`.
-- The current line is kept in memory, so a large document on one line is in memory completely.
+- The reader keeps the current line in memory, so a document on one line must fit in memory.
 - An unpaired surrogate is written as U+FFFD.
 
 ## Work on it

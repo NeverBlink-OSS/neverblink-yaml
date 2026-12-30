@@ -51,6 +51,10 @@ class LimitsSpec extends AnyWordSpec, Matchers {
       problem(text(1024), YamlOptions(aliases = true)) shouldBe ""
       problem(text(1025), YamlOptions(aliases = true)) shouldBe
         "An alias as a key can't have more than 1024 characters"
+      problem(
+        text(0).replace("&a ", "&a " + "\uD83D\uDE00" * 1024),
+        YamlOptions(aliases = true),
+      ) shouldBe ""
     }
 
     "count the levels that aliases add" in {
@@ -67,6 +71,7 @@ class LimitsSpec extends AnyWordSpec, Matchers {
       def text(n: Int) = s"%TAG !e! ${"x" * n}\n--- !e!y z"
       problem(text(256), options) shouldBe ""
       problem(text(257), options) shouldBe "The tag prefix has more than 256 characters"
+      problem(text(0).replace("e! ", "e! " + "%F0%9F%98%80" * 256), options) shouldBe ""
       problem(text(257).replace("!e!", "!"), options) shouldBe
         "The tag prefix has more than 256 characters"
     }

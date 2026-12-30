@@ -293,7 +293,7 @@ final class YamlReader private (
         val prefixStart = pos
         val prefix = if (isFlowIndicator(buf(pos))) "" else tagChars(verbatim = true)
         if (prefix.isEmpty || !isBlank(buf(pos))) fail("Expected a tag prefix", prefixStart)
-        if (prefix.length > MaxTagPrefix)
+        if (isLongerThan(prefix, MaxTagPrefix))
           fail(s"The tag prefix has more than $MaxTagPrefix characters", prefixStart)
         if (handles eq null) handles = new java.util.HashMap[String, String]
         if (handles.put(handle, prefix) ne null) fail("The tag handle is declared twice", from)
@@ -1700,6 +1700,10 @@ object YamlReader {
 
   /** The maximum number of characters of a key without `?`, from the YAML spec. */
   private[yaml] final val MaxKey = 1024
+
+  /** Returns whether `s` has more than `max` Unicode characters. */
+  private[yaml] def isLongerThan(s: String, max: Int): Boolean =
+    s.length > max && (s.length > 2 * max || s.codePointCount(0, s.length) > max)
 
   /** The maximum length of a tag prefix. Every tag with the prefix has a copy of it. */
   private final val MaxTagPrefix = 256
