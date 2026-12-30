@@ -14,9 +14,9 @@ trait YamlSink {
 
   /** Adds the key of the next value.
     *
-    * Don't add the same key to a mapping twice. [[YamlBuilder]] then keeps the last value, but
-    * [[YamlWriter]] writes both, and the reader refuses the document. The writer doesn't check
-    * this, because it would have to keep all keys in memory.
+    * Use each key only once in a mapping. For a repeated key, [[YamlBuilder]] keeps the last value.
+    * [[YamlWriter]] writes both values, and the reader then refuses the document. The writer
+    * doesn't check this, because it would have to keep all keys in memory.
     */
   def key(name: String): Unit
 

@@ -48,7 +48,7 @@ private[yaml] object Keys {
 
   /** Returns whether a lookup of an absent key could take many steps. */
   private def hasLongRun(table: Array[Int]): Boolean = {
-    // A lookup goes on at the first slot after the last one, so these runs are added
+    // A lookup continues from the last slot to the first, so the runs at both ends count as one
     var first = 0
     while (first <= MaxRun && first < table.length && table(first) != 0) first += 1
     var run = 0

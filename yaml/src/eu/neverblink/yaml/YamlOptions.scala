@@ -5,9 +5,9 @@ package eu.neverblink.yaml
   * @param aliases
   *   whether to allow anchors and aliases. The tree has the same node for an alias and its anchor.
   * @param tags
-  *   returns whether to allow a custom tag. For example, `Set("!template")` allows one tag, and
-  *   `_ => true` allows all. It gets the full name of a tag, which is `tag:yaml.org,2002:binary`
-  *   for `!!binary`. The tag of a node is in [[Yaml.tag]].
+  *   returns whether to allow the custom tag with this full name, such as
+  *   `tag:yaml.org,2002:binary` for `!!binary`. Use `Set("!template")` to allow one tag, or
+  *   `_ => true` to allow all tags.
   * @param maxDepth
   *   the maximum nesting depth of collections
   * @param maxAliasedNodes

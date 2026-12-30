@@ -6,7 +6,6 @@ import org.snakeyaml.engine.v2.api.LoadSettings
 import org.snakeyaml.engine.v2.api.lowlevel.Compose
 import org.virtuslab.yaml.{NodeOps, parseYaml}
 
-import java.io.Writer
 import java.nio.file.{Files, Path}
 import java.util.concurrent.TimeUnit
 import scala.compiletime.uninitialized
@@ -68,7 +67,7 @@ class YamlBench {
   }
 
   @Benchmark
-  def write(): Unit = tree.write(Writer.nullWriter)
+  def write: String = tree.write
 
   @Benchmark
   def writeScalaYaml: String = scalaYamlTree.asYaml

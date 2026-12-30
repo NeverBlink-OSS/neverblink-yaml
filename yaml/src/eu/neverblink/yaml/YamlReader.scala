@@ -28,7 +28,7 @@ final class YamlReader private (
 
   // ---- The last event ----
 
-  /** The text of a scalar, or the anchor name of an alias. */
+  /** The text of a scalar, or the anchor name of an alias. It is null for other events. */
   var text: String = null
 
   /** The style of the last scalar: one of the constants in [[YamlStyle]]. */
@@ -163,7 +163,8 @@ final class YamlReader private (
   /** Reads the next event. Returns one of the constants in [[YamlEvent]]. At the end of the input,
     * each call returns [[YamlEvent.StreamEnd]].
     */
-  def next(): Int =
+  def next(): Int = {
+    text = null
     if (pending != NoPending) nextPending()
     else if (depth == 0) document()
     else {
@@ -219,6 +220,7 @@ final class YamlReader private (
         case _ => documentEnd()
       }
     }
+  }
 
   // ---- Documents ----
 
