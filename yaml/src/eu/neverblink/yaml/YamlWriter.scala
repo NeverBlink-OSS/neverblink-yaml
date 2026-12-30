@@ -146,9 +146,8 @@ final class YamlWriter(out: Writer, bufferSize: Int = 4 * 1024) extends YamlSink
     }
 
   private def end(isMapping: Boolean): Unit = {
-    val isOpen = depth > 0 || pending != NoPending
-    if (!isOpen || isInMapping != isMapping || afterKey)
-      throw new IllegalStateException("The end of a collection can't be here")
+    if (depth == 0 && pending == NoPending) YamlSink.failEnd()
+    YamlSink.checkEnd(isMapping, isInMapping, afterKey)
     if (pending != NoPending) {
       pending = NoPending
       valueStart()

@@ -11,9 +11,9 @@ package eu.neverblink.yaml
   * @param maxDepth
   *   the maximum nesting depth of collections
   * @param maxAliasedNodes
-  *   the maximum total number of nodes that the aliases of one document repeat. A text counts as
-  *   one more node for each 64 characters. Without this limit, a small document could expand to
-  *   billions of nodes.
+  *   the maximum total number of nodes that the aliases of one document repeat. A text or tag
+  *   counts as one more node for each 64 characters. Without this limit, a small document could
+  *   expand to billions of nodes.
   */
 final case class YamlOptions(
     aliases: Boolean = false,

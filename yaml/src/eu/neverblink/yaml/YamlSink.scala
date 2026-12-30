@@ -92,3 +92,23 @@ trait YamlSink {
     }
   }
 }
+
+private object YamlSink {
+  def failEnd(): Nothing = throw new IllegalStateException("There is no open collection to end")
+
+  /** Throws an exception if the open collection can't end.
+    *
+    * @param isMapping
+    *   whether the end event is for a mapping
+    * @param isInMapping
+    *   whether the open collection is a mapping
+    * @param afterKey
+    *   whether the last event was a key
+    */
+  def checkEnd(isMapping: Boolean, isInMapping: Boolean, afterKey: Boolean): Unit =
+    if (afterKey) throw new IllegalStateException("Expected a value after the key")
+    else if (isMapping != isInMapping)
+      throw new IllegalStateException(
+        if (isInMapping) "Expected the end of a mapping" else "Expected the end of a sequence",
+      )
+}

@@ -243,7 +243,7 @@ private[yaml] object Scalars {
     s.length >= 3 && s.charAt(1) == c && s.charAt(2) == c && (s.length == 3 || s.charAt(3) <= ' ')
   }
 
-  /** Returns whether `s` is a boolean or null in YAML 1.1 or 1.2. */
+  /** Returns whether `s` is a boolean or null in YAML 1.2 or PyYAML. */
   private def isWord(s: String): Boolean = s match {
     case "null" | "Null" | "NULL" | "true" | "True" | "TRUE" | "false" | "False" | "FALSE" | "yes" |
         "Yes" | "YES" | "no" | "No" | "NO" | "on" | "On" | "ON" | "off" | "Off" | "OFF" =>

@@ -130,7 +130,7 @@ final class YamlReader private (
   private var propertiesLine = 0
   private var propertiesEnd = 0
 
-  // ---- A key that was read before the start of its mapping was given ----
+  // ---- A key that is returned after the start event of its mapping ----
 
   private var pending = NoPending
   private var pendingText: String = null
@@ -741,8 +741,14 @@ final class YamlReader private (
     var c = flowSpace()
     val start = pos
     val startLine = lineNo
-    val startColumn = start - lineStart + 1
+    // The position of the first anchor or tag on the last line that has one
+    var line = lineNo
+    var column = pos - lineStart + 1
     while (c == '&' || c == '!') {
+      if (line != lineNo) {
+        line = lineNo
+        column = pos - lineStart + 1
+      }
       properties(flow = true)
       c = flowSpace()
     }
@@ -758,9 +764,9 @@ final class YamlReader private (
           return YamlEvent.MappingStart
         }
         val event = flowStart(0)
-        if (startLine == line) startAt(startColumn)
+        if (line == this.line) startAt(column)
         return event
-      case ',' | ']' | '}' => emptyAt(startLine, startColumn)
+      case ',' | ']' | '}' => emptyAt(line, column)
       case '*' => alias()
       case '"' =>
         doubleQuoted(flowMin)
@@ -770,13 +776,13 @@ final class YamlReader private (
         singleQuoted(flowMin)
         afterJson = true
         YamlEvent.Scalar
-      case ':' if isFlowBlank(buf(pos + 1)) => emptyAt(startLine, startColumn)
+      case ':' if isFlowBlank(buf(pos + 1)) => emptyAt(line, column)
       case _ =>
         checkPlainStart(flow = true)
         flowPlain()
         YamlEvent.Scalar
     }
-    if (startLine == line) startAt(startColumn)
+    if (line == this.line) startAt(column)
     if (
       entry && lineNo == startLine && skipBlanks() == ':' &&
       (afterJson || isFlowBlank(buf(pos + 1)))

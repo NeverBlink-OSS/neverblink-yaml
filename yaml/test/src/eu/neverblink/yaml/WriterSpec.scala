@@ -295,6 +295,20 @@ class WriterSpec extends AnyWordSpec, Matchers, ScalaCheckPropertyChecks {
       refuse(_.string("a"))(_.sequenceStart())
     }
 
+    "say why a collection can't end" in {
+      def message(sink: YamlSink)(events: YamlSink => Unit) =
+        the[IllegalStateException].thrownBy(events(sink)).getMessage
+      for (make <- Seq(() => new YamlBuilder, () => new YamlWriter(new java.io.StringWriter))) {
+        message(make())(_.mappingEnd()) shouldBe "There is no open collection to end"
+        message(make()) { s => s.mappingStart(); s.sequenceEnd() } shouldBe
+          "Expected the end of a mapping"
+        message(make()) { s => s.sequenceStart(); s.mappingEnd() } shouldBe
+          "Expected the end of a sequence"
+        message(make()) { s => s.mappingStart(); s.key("a"); s.mappingEnd() } shouldBe
+          "Expected a value after the key"
+      }
+    }
+
     "refuse to give an incomplete tree" in {
       for (events <- Seq[YamlBuilder => Unit](_ => (), _.sequenceStart(), _.mappingStart())) {
         val builder = new YamlBuilder

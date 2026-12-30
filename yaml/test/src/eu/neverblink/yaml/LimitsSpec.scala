@@ -55,6 +55,9 @@ class LimitsSpec extends AnyWordSpec, Matchers {
       problem(s"- &a $text\n" + "- *a\n" * 11, options) shouldBe message
       problem(s"- &a $text\n" + "- {*a : 1}\n" * 11, options) shouldBe message
       problem(s"- &a [$text]\n" + "- *a\n" * 10, options) shouldBe message
+      for (node <- Seq("x", "[]", "{}"))
+        problem(s"- &a !$text $node\n" + "- *a\n" * 11, options.copy(tags = _ => true)) shouldBe
+          message
       problem(s"- &a {? $text : 1}\n" + "- *a\n" * 10, options) shouldBe message
     }
 

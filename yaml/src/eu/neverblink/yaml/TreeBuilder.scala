@@ -108,7 +108,7 @@ private[yaml] final class TreeBuilder(reader: YamlReader, options: YamlOptions) 
     if (isPlain && reader.text == MergeKey) failMergeKey()
     if (isPlain && (reader.anchor eq null)) {
       // Most keys are plain and need no node
-      nodes += sizeOf(reader.text)
+      nodes += sizeOf(reader.text, null)
       if (Scalars.kindOf(reader.text) == Scalars.Null) fail("A key can't be null")
     } else {
       val key = scalar()
@@ -150,10 +150,11 @@ private[yaml] final class TreeBuilder(reader: YamlReader, options: YamlOptions) 
             Scalars.Str
         }
     val node = Yaml.Scalar.make(text, kind, custom, reader.line, reader.column, reader.width)
-    nodes += sizeOf(text)
+    val size = sizeOf(text, custom)
+    nodes += size
     if (reader.anchor ne null) {
       val anchor = newAnchor()
-      anchor.complete(node, sizeOf(text), height = 0)
+      anchor.complete(node, size, height = 0)
       anchor.isMergeKey = plain && (tag eq null) && text == MergeKey
     }
     node
@@ -197,7 +198,7 @@ private[yaml] final class TreeBuilder(reader: YamlReader, options: YamlOptions) 
     frame.height = 0
     frame.line = reader.line
     frame.column = reader.column
-    nodes += 1
+    nodes += sizeOf("", frame.tag)
   }
 
   private def close(): Unit = {
@@ -301,8 +302,11 @@ private object TreeBuilder {
   /** The maximum size of an array that is kept for the next document. */
   final val MaxIdle = 16 * 1024
 
-  /** Returns the size of a scalar for the limit on aliases. A long text counts as several nodes. */
-  def sizeOf(text: String): Long = 1L + text.length / 64
+  /** Returns the size of a node for the limit on aliases, without its children. A long text or tag
+    * counts as several nodes.
+    */
+  def sizeOf(text: String, tag: String): Long =
+    1L + text.length / 64 + (if (tag eq null) 0 else tag.length / 64)
 
   /** An open collection. */
   final class Frame {
