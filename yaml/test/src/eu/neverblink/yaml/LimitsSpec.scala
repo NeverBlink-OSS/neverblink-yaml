@@ -36,14 +36,21 @@ class LimitsSpec extends AnyWordSpec, Matchers {
         "Collections are nested deeper than 1 levels"
     }
 
-    "refuse aliases that stand for too many nodes" in {
+    "refuse aliases that repeat too many nodes" in {
       val options = YamlOptions(aliases = true)
-      problem(nestedAliases(9), options) shouldBe "The aliases stand for more than 1000000 nodes"
+      problem(nestedAliases(9), options) shouldBe "The aliases repeat more than 1000000 nodes"
       problem(nestedAliases(5), options) shouldBe ""
       problem(nestedAliases(5), options.copy(maxAliasedNodes = 1000)) shouldBe
-        "The aliases stand for more than 1000 nodes"
+        "The aliases repeat more than 1000 nodes"
       // The limit is only for aliases
       problem("- 1\n" * 2000, options.copy(maxAliasedNodes = 1000)) shouldBe ""
+    }
+
+    "refuse an alias of a long text as a key" in {
+      def text(n: Int) = s"[&a ${"k" * n}, {*a : 1}]"
+      problem(text(1024), YamlOptions(aliases = true)) shouldBe ""
+      problem(text(1025), YamlOptions(aliases = true)) shouldBe
+        "An alias as a key can't have more than 1024 characters"
     }
 
     "count the levels that aliases add" in {

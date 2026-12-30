@@ -1,6 +1,7 @@
 package eu.neverblink.yaml
 
-/** Receives a YAML document as events. In a mapping, call [[key]] before each value.
+/** Receives a YAML document as events. In a mapping, call [[key]] before each value. Events in a
+  * wrong order throw an `IllegalStateException`.
   *
   * A tag must be null or a custom tag, such as `!template`. Other tags throw an
   * `IllegalArgumentException`.

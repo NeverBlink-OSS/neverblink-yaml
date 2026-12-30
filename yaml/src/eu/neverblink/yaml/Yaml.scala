@@ -352,7 +352,7 @@ object Yaml {
       tag: String,
       line: Int,
       column: Int,
-      // The width, with the kind in the last three bits. This keeps the size of a node at 32 bytes.
+      // The lowest three bits store the kind. The other bits store the width.
       packed: Int,
   ) extends Yaml(tag, line, column) {
     def kind: YamlKind = YamlKind.of(kindOrdinal)

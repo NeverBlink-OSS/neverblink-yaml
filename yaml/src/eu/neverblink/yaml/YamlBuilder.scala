@@ -37,6 +37,7 @@ final class YamlBuilder extends YamlSink {
 
   private def start(isMapping: Boolean, tag: String): Unit = {
     YamlTag.requireCustom(tag)
+    checkValue()
     open.push(new Open(isMapping, tag))
   }
 
@@ -47,13 +48,20 @@ final class YamlBuilder extends YamlSink {
     add(top.result())
   }
 
-  private def add(node: Yaml): Unit = {
+  /** Checks that a value can be here. */
+  private def checkValue(): Unit = {
     val top = open.peek
     if (top eq null) {
       if (root ne null) throw new IllegalStateException("There already is a complete node")
-      root = node
-    } else if (top.isMapping) {
-      if (top.key eq null) throw new IllegalStateException("Expected a key before the value")
+    } else if (top.isMapping && (top.key eq null))
+      throw new IllegalStateException("Expected a key before the value")
+  }
+
+  private def add(node: Yaml): Unit = {
+    checkValue()
+    val top = open.peek
+    if (top eq null) root = node
+    else if (top.isMapping) {
       top.entries.put(top.key, node)
       top.key = null
     } else top.items.add(node)

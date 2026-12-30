@@ -3,7 +3,7 @@
 A YAML 1.2 parser and writer for Scala 3, on JVM, JS and Native. It has no dependencies.
 
 - **Correct:** it passes all 402 cases of the official [yaml-test-suite](https://github.com/yaml/yaml-test-suite), including the 94 that must be refused.
-- **Safe:** there are limits on the nesting depth and on the number of nodes that aliases repeat. Reading takes time in line with the size of the input. Duplicate keys are an error.
+- **Safe:** there are limits on the nesting depth and on the number of nodes that aliases repeat. Duplicate keys are an error. Malicious input, such as keys with the same hash, doesn't cause quadratic time.
 - **Streaming:** it can read from a `Reader` and write to a `Writer`, without the whole text or tree in memory.
 - **As simple as JSON:** a tree has only what JSON has, and mapping keys are strings.
 

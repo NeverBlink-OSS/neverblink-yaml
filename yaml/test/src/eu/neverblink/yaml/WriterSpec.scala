@@ -256,21 +256,45 @@ class WriterSpec extends AnyWordSpec, Matchers, ScalaCheckPropertyChecks {
       }
     }
 
-    "refuse events in a wrong order" in {
-      def refuse(before: YamlBuilder => Unit)(event: YamlBuilder => Unit) = {
-        val builder = new YamlBuilder
-        before(builder)
-        an[IllegalStateException] should be thrownBy event(builder)
+    "refuse events in a wrong order, as the writer does" in {
+      def refuse(before: YamlSink => Unit)(event: YamlSink => Unit) =
+        for (sink <- Seq(new YamlBuilder, new YamlWriter(new java.io.StringWriter))) {
+          before(sink)
+          an[IllegalStateException] should be thrownBy event(sink)
+        }
+      // An empty collection, and one with an entry
+      val mappings = Seq[YamlSink => Unit](
+        _.mappingStart(),
+        { sink => sink.mappingStart(); sink.key("a"); sink.sequenceStart(); sink.sequenceEnd() },
+      )
+      val sequences = Seq[YamlSink => Unit](
+        _.sequenceStart(),
+        { sink => sink.sequenceStart(); sink.mappingStart(); sink.mappingEnd() },
+      )
+      for (before <- mappings) {
+        refuse(before)(_.string("a"))
+        refuse(before)(_.mappingStart())
+        refuse(before)(_.sequenceEnd())
+        refuse { sink => before(sink); sink.key("b") }(_.key("c"))
+        refuse { sink => before(sink); sink.key("b") }(_.mappingEnd())
+        refuse { sink => before(sink); sink.mappingEnd() }(_.mappingEnd())
+      }
+      for (before <- sequences) {
+        refuse(before)(_.key("a"))
+        refuse(before)(_.mappingEnd())
+        refuse { sink => before(sink); sink.sequenceEnd() }(_.string("a"))
       }
       refuse(_ => ())(_.key("a"))
       refuse(_ => ())(_.mappingEnd())
-      refuse(_.string("a"))(_.string("b"))
-      refuse(_.mappingStart())(_.string("a"))
-      refuse(_.mappingStart())(_.sequenceEnd())
-      refuse { b => b.mappingStart(); b.key("a") }(_.mappingEnd())
-      refuse { b => b.mappingStart(); b.key("a") }(_.key("b"))
-      refuse(_ => ())(_.result())
-      refuse(_.sequenceStart())(_.result())
+      refuse(_.string("a"))(_.sequenceStart())
+    }
+
+    "refuse to give an incomplete tree" in {
+      for (events <- Seq[YamlBuilder => Unit](_ => (), _.sequenceStart(), _.mappingStart())) {
+        val builder = new YamlBuilder
+        events(builder)
+        an[IllegalStateException] should be thrownBy builder.result()
+      }
     }
 
     "refuse a text that is not valid for its type, as the writer does" in {

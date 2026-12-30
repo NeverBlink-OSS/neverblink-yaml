@@ -126,6 +126,10 @@ final class YamlReader private (
     */
   private var afterJson = false
 
+  /** The position after the last anchor or tag. */
+  private var propertiesLine = 0
+  private var propertiesEnd = 0
+
   // ---- A key that was read before the start of its mapping was given ----
 
   private var pending = NoPending
@@ -364,8 +368,7 @@ final class YamlReader private (
         }
         if (colon) {
           checkKeyLength(from)
-          empty()
-          startAt(startColumn)
+          emptyAt(lineNo, startColumn)
           kinds(top) = BlockMapValue
           pos += 1
           YamlEvent.Scalar
@@ -449,8 +452,7 @@ final class YamlReader private (
       if (c == '\n' || c == '#') {
         finishLine()
         if (isOutside(n, dashAtParent)) {
-          setEmpty(fromLine, fromColumn)
-          return YamlEvent.Scalar
+          return emptyAt(fromLine, fromColumn)
         }
         collection = !tabbed
       }
@@ -477,8 +479,7 @@ final class YamlReader private (
         if (isOutside(n, dashAtParent)) {
           anchor = nodeAnchor
           tag = nodeTag
-          setEmpty(propertyLine, propertyColumn)
-          return YamlEvent.Scalar
+          return emptyAt(propertyLine, propertyColumn)
         }
         collection = !tabbed
         start = pos
@@ -494,8 +495,7 @@ final class YamlReader private (
       if (hasProperties) {
         // An empty key with properties
         checkKeyLength(start)
-        empty()
-        startAt(startColumn)
+        emptyAt(lineNo, startColumn)
         pos += 1
         mapping(start, nodeAnchor, nodeTag, YamlEvent.Scalar)
       } else {
@@ -752,7 +752,7 @@ final class YamlReader private (
         val event = flowStart(0)
         if (startLine == line) startAt(startColumn)
         return event
-      case ',' | ']' | '}' => empty()
+      case ',' | ']' | '}' => emptyAt(startLine, startColumn)
       case '*' => alias()
       case '"' =>
         doubleQuoted(flowMin)
@@ -762,7 +762,7 @@ final class YamlReader private (
         singleQuoted(flowMin)
         afterJson = true
         YamlEvent.Scalar
-      case ':' if isFlowBlank(buf(pos + 1)) => empty()
+      case ':' if isFlowBlank(buf(pos + 1)) => emptyAt(startLine, startColumn)
       case _ =>
         checkPlainStart(flow = true)
         flowPlain()
@@ -856,6 +856,8 @@ final class YamlReader private (
         tag = readTag()
       }
       checkUnquoted(from, pos)
+      propertiesLine = lineNo
+      propertiesEnd = pos - lineStart + 1
       val c = buf(pos)
       if (!isBlank(c) && !(flow && (c == ',' || c == ']' || c == '}')))
         fail("Expected a space after the anchor or tag")
@@ -957,17 +959,17 @@ final class YamlReader private (
 
   // ---- Scalars ----
 
-  private def empty(): Int = {
-    setEmpty(lineNo, pos - lineStart + 1)
-    YamlEvent.Scalar
-  }
+  private def empty(): Int = emptyAt(lineNo, pos - lineStart + 1)
 
-  private def setEmpty(line: Int, column: Int): Unit = {
+  /** Reads an empty scalar. `line` and `column` are the position of its anchor or tag, if any. */
+  private def emptyAt(line: Int, column: Int): Int = {
     text = ""
     style = YamlStyle.Plain
     this.line = line
     this.column = column
-    width = 0
+    val hasProperties = (anchor ne null) || (tag ne null)
+    width = if (hasProperties && propertiesLine == line) propertiesEnd - column else 0
+    YamlEvent.Scalar
   }
 
   /** Fails unless a plain scalar can start here. */
@@ -1697,7 +1699,7 @@ object YamlReader {
   private final val MaxShared = 64
 
   /** The maximum number of characters of a key without `?`, from the YAML spec. */
-  private final val MaxKey = 1024
+  private[yaml] final val MaxKey = 1024
 
   /** The maximum length of a tag prefix. Every tag with the prefix has a copy of it. */
   private final val MaxTagPrefix = 256

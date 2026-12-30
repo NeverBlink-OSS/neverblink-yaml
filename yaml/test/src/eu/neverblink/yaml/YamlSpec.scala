@@ -156,7 +156,7 @@ class YamlSpec extends AnyWordSpec, Matchers {
       root("b") should be theSameInstanceAs root("a")
       root("d") shouldBe Yaml.map("c" -> Yaml.int(3))
       problem("&a [*a]", options) shouldBe
-        "An alias can't be in the node that it stands for at 1:5"
+        "An alias can't refer to a node that contains it at 1:5"
       Yaml.readAll("&a 1\n---\n*a", options).next() shouldBe Yaml.int(1)
       a[YamlError] should be thrownBy Yaml.readAll("&a 1\n---\n*a", options).toList
     }
@@ -166,7 +166,7 @@ class YamlSpec extends AnyWordSpec, Matchers {
       Yaml.read("[&a [ &a inner ], *a]", options) shouldBe Yaml.read("[[inner], inner]")
       Yaml.read("[&a 1, &a 2, *a]", options) shouldBe Yaml.read("[1, 2, 2]")
       problem("[&a 1, &a [*a]]", options) shouldBe
-        "An alias can't be in the node that it stands for at 1:12"
+        "An alias can't refer to a node that contains it at 1:12"
     }
 
     "check keys with an anchor, and aliases as keys" in {
@@ -305,6 +305,14 @@ class YamlSpec extends AnyWordSpec, Matchers {
       place("a: !t\n  x", "a") shouldBe (2, 3, 1)
       place("a: !t [1]", "a") shouldBe (1, 4, 0)
       place("a: !t |\n  x", "a") shouldBe (1, 4, 0)
+      place("a: !t", "a") shouldBe (1, 4, 2)
+      place("a: &b  !t  # c\nd: 1", "a") shouldBe (1, 4, 6)
+      place("a: &b\n  !t\nd: 1", "a") shouldBe (2, 3, 2)
+      place("a:  \nd: 1", "a") shouldBe (1, 3, 0)
+      place("[ !t , 1]", 0) shouldBe (1, 3, 2)
+      place("[ !t\n, 1]", 0) shouldBe (1, 3, 2)
+      place("[ &b\n!t\n, 1]", 0) shouldBe (1, 3, 0)
+      place("{a: !t}", "a") shouldBe (1, 5, 2)
       place("[!t x, &b [1]]", 0) shouldBe (1, 2, 4)
       place("[!t x, &b [1]]", 1) shouldBe (1, 8, 0)
       val m = mapping(Yaml.read("&a b: 1\n&c d: 2", options))

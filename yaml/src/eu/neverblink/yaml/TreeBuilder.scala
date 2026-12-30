@@ -62,16 +62,19 @@ private[yaml] final class TreeBuilder(reader: YamlReader, options: YamlOptions) 
         if (!options.aliases) fail("Aliases are not allowed here")
         val anchor = if (anchors eq null) null else anchors.get(reader.text)
         if (anchor eq null) fail("There is no anchor with this name before the alias")
-        if (anchor.node eq null) fail("An alias can't be in the node that it stands for")
+        if (anchor.node eq null) fail("An alias can't refer to a node that contains it")
         nodes += anchor.nodes
         aliasedNodes += anchor.nodes
         if (aliasedNodes > options.maxAliasedNodes)
-          fail(s"The aliases stand for more than ${options.maxAliasedNodes} nodes")
+          fail(s"The aliases repeat more than ${options.maxAliasedNodes} nodes")
         if (depth + anchor.height > options.maxDepth)
           fail(s"Collections are nested deeper than ${options.maxDepth} levels")
         if (expectsKey)
           anchor.node match {
             case s: Yaml.Scalar if s.tag ne null => fail("A key can't have a custom tag")
+            case s: Yaml.Scalar if s.text.length > YamlReader.MaxKey =>
+              // Comparing such keys in many mappings would take too much time
+              fail(s"An alias as a key can't have more than ${YamlReader.MaxKey} characters")
             case s: Yaml.Scalar if s.kind != YamlKind.Null => addKey(s.text)
             case _ => fail("A key must be a scalar other than null")
           }

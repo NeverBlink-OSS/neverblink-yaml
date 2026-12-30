@@ -31,7 +31,7 @@ class TestSuiteSpec extends AnyWordSpec, Matchers {
       else
         s"refuse ${test.id}: ${test.name}" in {
           val (_, error) = Events.untilError(YamlReader(test.yaml))
-          error.map(e => s"${e.problem} at ${e.line}:${e.column}") shouldBe Errors.get(test.id)
+          error.map(e => s"${e.problem} at ${e.line}:${e.column}") shouldBe Some(Errors(test.id))
         }
 
     "give the same events and errors when it reads a few characters at a time" in {
@@ -56,7 +56,7 @@ class TestSuiteSpec extends AnyWordSpec, Matchers {
     "give the same data as the JSON of the suite" in {
       for (test <- TestSuiteCases.all if test.isValid; json <- test.json) {
         val tags = "<([^>]+)>".r.findAllMatchIn(test.events).map(_.group(1)).toSet
-        val options = YamlOptions(aliases = true, tags = tags -- YamlTagSets.standard)
+        val options = YamlOptions(aliases = true, tags = tags.filterNot(YamlTag.isStandard))
         withClue(s"${test.id}: ") {
           Yaml.readAll(test.yaml, options).map(toJson).toList shouldBe documents(json)
         }
@@ -90,12 +90,6 @@ class TestSuiteSpec extends AnyWordSpec, Matchers {
     }
     found.result()
   }
-}
-
-object YamlTagSets {
-  val standard: Set[String] =
-    Set(YamlTag.Str, YamlTag.Int, YamlTag.Float, YamlTag.Bool, YamlTag.Null, YamlTag.Seq) +
-      YamlTag.Map + YamlTag.NonSpecific
 }
 
 /** The error and its position for each invalid case of the suite. */

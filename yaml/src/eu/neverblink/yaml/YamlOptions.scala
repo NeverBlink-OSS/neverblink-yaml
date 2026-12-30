@@ -1,9 +1,10 @@
 package eu.neverblink.yaml
 
-/** Configures [[Yaml.parse]]. By default, a document can only have the same data as JSON.
+/** Configures [[Yaml.parse]]. By default, the tree has the same structure as JSON.
   *
   * @param aliases
   *   whether to allow anchors and aliases. The tree has the same node for an alias and its anchor.
+  *   An alias of a text with more than 1024 characters can't be a key.
   * @param tags
   *   returns whether to allow a custom tag. For example, `Set("!template")` allows one tag, and
   *   `_ => true` allows all. It gets the full name of a tag, which is `tag:yaml.org,2002:binary`

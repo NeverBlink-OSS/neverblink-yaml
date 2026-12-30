@@ -33,15 +33,27 @@ final class YamlWriter(out: Writer, bufferSize: Int = 4 * 1024) extends YamlSink
 
   override def sequenceStart(tag: String = null): Unit = start(PendingSequence, tag)
 
-  override def mappingEnd(): Unit = end("{}")
+  /** Whether the last event was a key. */
+  private var afterKey = false
 
-  override def sequenceEnd(): Unit = end("[]")
+  /** Whether there was a value outside of all collections. */
+  private var hasRoot = false
+
+  override def mappingEnd(): Unit = end(isMapping = true)
+
+  override def sequenceEnd(): Unit = end(isMapping = false)
 
   override def key(name: String): Unit = {
+    if (!isInMapping || afterKey) throw new IllegalStateException("A key can't be here")
+    if (name eq null) throw new NullPointerException("A key can't be null")
+    afterKey = true
     openPending()
     entryStart()
     val quoted = Scalars.needsQuotes(name)
-    if (name.length > MaxShortKey && (if (quoted) quotedLength(name) else name.length) > MaxKey) {
+    if (
+      name.length > MaxShortKey &&
+      (if (quoted) quotedLength(name) else name.length) > YamlReader.MaxKey
+    ) {
       put("? ")
       if (quoted) doubleQuoted(name) else put(name)
       put('\n')
@@ -53,6 +65,7 @@ final class YamlWriter(out: Writer, bufferSize: Int = 4 * 1024) extends YamlSink
 
   override def scalar(text: String, kind: YamlKind, tag: String = null): Unit = {
     Scalars.requireValid(text, kind, tag)
+    addValue()
     openPending()
     valueStart()
     if (tag ne null) {
@@ -79,6 +92,7 @@ final class YamlWriter(out: Writer, bufferSize: Int = 4 * 1024) extends YamlSink
 
   private def start(kind: Int, tag: String): Unit = {
     YamlTag.requireCustom(tag)
+    addValue()
     openPending()
     pending = kind
     pendingTag = tag
@@ -115,7 +129,23 @@ final class YamlWriter(out: Writer, bufferSize: Int = 4 * 1024) extends YamlSink
     put(tagText(pendingTag))
   }
 
-  private def end(empty: String): Unit =
+  private def isInMapping: Boolean =
+    if (pending != NoPending) pending == PendingMapping else depth > 0 && frames(depth - 1)
+
+  /** Checks that a value can be here. */
+  private def addValue(): Unit =
+    if (isInMapping) {
+      if (!afterKey) throw new IllegalStateException("Expected a key before the value")
+      afterKey = false
+    } else if (depth == 0 && pending == NoPending) {
+      if (hasRoot) throw new IllegalStateException("There already is a complete node")
+      hasRoot = true
+    }
+
+  private def end(isMapping: Boolean): Unit = {
+    val isOpen = depth > 0 || pending != NoPending
+    if (!isOpen || isInMapping != isMapping || afterKey)
+      throw new IllegalStateException("The end of a collection can't be here")
     if (pending != NoPending) {
       pending = NoPending
       valueStart()
@@ -124,12 +154,13 @@ final class YamlWriter(out: Writer, bufferSize: Int = 4 * 1024) extends YamlSink
         put(' ')
         pendingTag = null
       }
-      put(empty)
+      put(if (isMapping) "{}" else "[]")
       put('\n')
     } else {
       depth -= 1
       if (depth > 0) indent -= 2
     }
+  }
 
   /** Writes the space or `- ` before a value on the same line. */
   private def valueStart(): Unit = if (depth > 0) {
@@ -267,11 +298,8 @@ object YamlWriter {
   private final val PendingMapping = 1
   private final val PendingSequence = 2
 
-  /** The maximum number of characters of a key without `?`, from the YAML spec. */
-  private final val MaxKey = 1024
-
-  /** A safe length for keys. Such a key is within [[MaxKey]] even if each character needs an
-    * escape.
+  /** A safe length for keys. Such a key is within [[YamlReader.MaxKey]] even if each character
+    * needs an escape.
     */
-  private final val MaxShortKey = (MaxKey - 2) / 6
+  private final val MaxShortKey = (YamlReader.MaxKey - 2) / 6
 }
