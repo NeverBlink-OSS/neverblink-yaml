@@ -214,6 +214,24 @@ class LimitsSpec extends AnyWordSpec, Matchers {
       (System.nanoTime - start) / 1e9 should be < 10.0
     }
 
+    "find absent keys fast if the used slots are next to each other" in {
+      val n = 20000
+      val size = Keys.tableSize(n)
+      // Finds keys for the first slots of the table. There are enough numbers to fill nearly all.
+      val bySlot = new Array[String](n)
+      for (i <- 0 until n * 60) {
+        val key = i.toString
+        val slot = Keys.slot(key, size - 1)
+        if (slot < n) bySlot(slot) = key
+      }
+      val keys = bySlot.filter(_ ne null)
+      keys.length should be > n * 9 / 10
+      val m = Yaml.Mapping.from(keys.map(_ -> Yaml.nullValue))
+      val start = System.nanoTime
+      for (i <- 0 until n * 60) m.contains(s"-$i") shouldBe false
+      (System.nanoTime - start) / 1e9 should be < 10.0
+    }
+
     "find keys with the same hash fast" in {
       val keys = sameHash(50000)
       val m = Yaml.Mapping.from(keys.map(_ -> Yaml.nullValue))

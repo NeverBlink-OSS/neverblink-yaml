@@ -336,6 +336,7 @@ class WriterSpec extends AnyWordSpec, Matchers, ScalaCheckPropertyChecks {
       for (sink <- sinks) sink.scalar("12", YamlKind.Float)
       for (sink <- sinks; tag <- Seq(null, "!tag"))
         a[NullPointerException] should be thrownBy sink.scalar(null, YamlKind.Str, tag)
+      for (sink <- sinks) a[NullPointerException] should be thrownBy sink.node(null)
       for (sink <- sinks; tag <- Seq("", "!", YamlTag.Int, YamlTag.Map, "!\uD800")) {
         an[IllegalArgumentException] should be thrownBy sink.scalar("1", YamlKind.Int, tag)
         an[IllegalArgumentException] should be thrownBy sink.mappingStart(tag)

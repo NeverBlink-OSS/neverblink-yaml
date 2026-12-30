@@ -7,7 +7,7 @@ A YAML 1.2 parser and writer for Scala 3, on JVM, JS and Native. It has no depen
 - **Streaming:** it can read from a `Reader` and write to a `Writer`, without the whole text or tree in memory.
 - **As simple as JSON:** a tree has only what JSON has, and mapping keys are strings.
 
-It started as a fork of [scala-yaml](https://github.com/VirtusLab/scala-yaml) by VirtusLab, from the [faster version](https://github.com/plokhotnyuk/scala-yaml) by Andriy Plokhotnyuk. The API is not compatible with it.
+This project started as a fork of the [faster version](https://github.com/plokhotnyuk/scala-yaml) of [scala-yaml](https://github.com/VirtusLab/scala-yaml). VirtusLab wrote scala-yaml, and Andriy Plokhotnyuk made it faster. The API is new and not compatible with scala-yaml.
 
 ```scala
 mvn"eu.neverblink.yaml::neverblink-yaml::<version>"

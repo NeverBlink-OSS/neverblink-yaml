@@ -17,9 +17,6 @@ class TestSuiteSpec extends AnyWordSpec, Matchers {
       )
     }.mkString("", "\n", "\n")
 
-  /** Cases with a mapping, for which the suite has the events of a sequence. */
-  private val wrongEvents = Set("Y79Y/006", "Y79Y/007", "Y79Y/008", "Y79Y/009")
-
   "YamlReader" should {
     "have all cases of the suite" in {
       TestSuiteCases.all.size shouldBe 402
@@ -34,10 +31,13 @@ class TestSuiteSpec extends AnyWordSpec, Matchers {
       else
         s"refuse ${test.id}: ${test.name}" in {
           val (events, error) = Events.untilError(YamlReader(test.yaml))
-          // The reader can find an error a few events earlier or later than the suite
+          // One of them has all events of the other, and the difference in length is known
           val suiteEvents = expected(test)
-          if (!wrongEvents(test.id))
+          if (!WrongEvents(test.id)) {
             (events.startsWith(suiteEvents) || suiteEvents.startsWith(events)) shouldBe true
+            events.linesIterator.size - suiteEvents.linesIterator.size shouldBe
+              ExtraEvents.getOrElse(test.id, 0)
+          }
           error.map(e => s"${e.problem} at ${e.line}:${e.column}") shouldBe Some(Errors(test.id))
         }
 
@@ -196,3 +196,32 @@ private val Errors = Map(
   "ZVH3" -> "Expected an indentation of 0 but found 1 at 2:2",
   "ZXT5" -> "Expected ',' or ']' at 2:3",
 )
+
+/** The number of events that the reader returns before an error, compared to the suite. */
+private val ExtraEvents = Map(
+  "3HFZ" -> -1,
+  "4EJS" -> 1,
+  "4H7K" -> -2,
+  "62EZ" -> -1,
+  "6S55" -> 1,
+  "9JBA" -> -1,
+  "BD7L" -> 1,
+  "BS4K" -> -1,
+  "EB22" -> -1,
+  "G9HC" -> 1,
+  "GT5M" -> 1,
+  "JY7Z" -> -1,
+  "MUS6/01" -> 1,
+  "P2EQ" -> -1,
+  "Q4CL" -> -1,
+  "SU5Z" -> -1,
+  "SY6V" -> 1,
+  "T833" -> 1,
+  "TD5N" -> 1,
+  "Y79Y/004" -> -1,
+  "Y79Y/005" -> -1,
+  "ZL4Z" -> -1,
+)
+
+/** Cases where the input contains a mapping but the suite expects sequence events. */
+private val WrongEvents = Set("Y79Y/006", "Y79Y/007", "Y79Y/008", "Y79Y/009")

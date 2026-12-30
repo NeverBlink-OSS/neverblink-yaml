@@ -38,9 +38,23 @@ private[yaml] object Keys {
 
   def apply(keys: Array[String]): Keys = {
     val table = new Array[Int](tableSize(keys.length))
-    if (fill(keys, 0, keys.length, table, table.length) == TooSlow)
+    if (fill(keys, 0, keys.length, table, table.length) == TooSlow || hasLongRun(table))
       new Keys(null, sort(keys, 0, keys.length))
     else new Keys(table, null)
+  }
+
+  /** The maximum number of used slots in a row. Keys that weren't chosen for it stay far below. */
+  private final val MaxRun = 1024
+
+  /** Returns whether a lookup of an absent key could take many steps. */
+  private def hasLongRun(table: Array[Int]): Boolean = {
+    var run = 0
+    var i = 0
+    while (i < table.length && run <= MaxRun) {
+      run = if (table(i) == 0) 0 else run + 1
+      i += 1
+    }
+    run > MaxRun
   }
 
   /** Returned by [[fill]] if all keys are different. */
@@ -58,7 +72,7 @@ private[yaml] object Keys {
     */
   def fill(keys: Array[String], from: Int, until: Int, table: Array[Int], size: Int): Int = {
     val mask = size - 1
-    // The work may only grow with the total length of the keys, also if they were chosen to collide
+    // Limit the work to a linear function of the total key length, even for deliberate collisions
     var budget = 64L
     var i = from
     while (i < until) {
@@ -94,7 +108,7 @@ private[yaml] object Keys {
     order.map(_.intValue)
   }
 
-  private def slot(key: String, mask: Int): Int = {
+  def slot(key: String, mask: Int): Int = {
     val hash = key.hashCode * 0x9e3779b9
     (hash ^ (hash >>> 16)) & mask
   }

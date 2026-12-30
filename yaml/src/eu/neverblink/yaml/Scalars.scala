@@ -105,23 +105,30 @@ private[yaml] object Scalars {
     }
   }
 
-  /** Returns whether a scalar of type `kind` can have the text `s`. A float can be written as a
-    * decimal integer.
+  /** Returns whether a scalar of type `kind` can have a text of type `plainKind`. A float can be
+    * written as a decimal integer.
     */
-  def isValid(s: String, kind: Int): Boolean =
-    kind == Str || {
-      val plainKind = kindOf(s)
-      plainKind == kind || kind == Float && plainKind == Int && radix(s) == 10
-    }
+  private def isValid(s: String, plainKind: Int, kind: Int): Boolean =
+    plainKind == kind || kind == Float && plainKind == Int && radix(s) == 10
 
-  /** Throws an exception if there can't be a scalar with this text, type and custom tag. */
-  def requireValid(text: String, kind: YamlKind, tag: String): Unit = {
+  /** Returns whether a scalar of type `kind` can have the text `s`. */
+  def isValid(s: String, kind: Int): Boolean = kind == Str || isValid(s, kindOf(s), kind)
+
+  /** Returns the type of the text as a plain scalar, or [[Str]] for a string or a custom tag.
+    * Throws an exception if there can't be a scalar with this text, type and custom tag.
+    */
+  def requireValid(text: String, kind: YamlKind, tag: String): Int = {
     if (text eq null) throw new NullPointerException("The text of a scalar can't be null")
     YamlTag.requireCustom(tag)
-    if ((tag eq null) && !isValid(text, kind.ordinal))
-      throw new IllegalArgumentException(
-        s"${YamlError.quote(text)} is not valid for the type $kind",
-      )
+    if ((tag ne null) || kind == YamlKind.Str) Str
+    else {
+      val plainKind = kindOf(text)
+      if (!isValid(text, plainKind, kind.ordinal))
+        throw new IllegalArgumentException(
+          s"${YamlError.quote(text)} is not valid for the type $kind",
+        )
+      plainKind
+    }
   }
 
   /** Returns the base of the integer `s`, or 10 for a float. */

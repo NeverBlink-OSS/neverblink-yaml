@@ -43,6 +43,7 @@ trait YamlSink {
 
   /** Adds a complete node. */
   final def node(root: Yaml): Unit = {
+    if (root eq null) throw new NullPointerException("Use Yaml.nullValue for null")
     // The open collections, and the index of the next child in each. This isn't recursive, because
     // a tree from code can be too deep for the stack.
     var open: Array[Yaml] = null

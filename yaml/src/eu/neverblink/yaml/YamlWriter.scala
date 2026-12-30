@@ -67,7 +67,7 @@ final class YamlWriter(out: Writer, bufferSize: Int = 4 * 1024) extends YamlSink
   }
 
   override def scalar(text: String, kind: YamlKind, tag: String = null): Unit = {
-    Scalars.requireValid(text, kind, tag)
+    val plainKind = Scalars.requireValid(text, kind, tag)
     addValue()
     openPending()
     valueStart()
@@ -75,11 +75,11 @@ final class YamlWriter(out: Writer, bufferSize: Int = 4 * 1024) extends YamlSink
       put(tagText(tag))
       put(' ')
     }
-    if (kind == YamlKind.Str || (tag ne null))
+    if (plainKind == Scalars.Str)
       if (Scalars.needsQuotes(text)) doubleQuoted(text) else put(text)
     else if (kind == YamlKind.Null) put("null")
     else if (kind == YamlKind.Bool) put(text)
-    else if (kind == YamlKind.Float && Scalars.kindOf(text) == Scalars.Int) {
+    else if (kind == YamlKind.Float && plainKind == Scalars.Int) {
       // Without the tag, this would be read as an integer
       put("!!float ")
       doubleQuoted(text)
