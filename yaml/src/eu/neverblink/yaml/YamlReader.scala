@@ -627,12 +627,17 @@ final class YamlReader private (
     pending = NoPending
     anchor = pendingAnchor
     tag = pendingTag
+    val keptText = pendingText
+    // Release the texts, because they can be large
+    pendingAnchor = null
+    pendingTag = null
+    pendingText = null
     if (event == FlowPending) {
       val start = flowStart(0)
       startAt(pendingColumn)
       start
     } else {
-      text = pendingText
+      text = keptText
       style = pendingStyle
       column = pendingColumn
       width = pendingWidth
@@ -884,7 +889,7 @@ final class YamlReader private (
     val from = pos + 1
     var i = from
     while (!isFlowBlank(buf(i))) i += 1
-    if (i == from) fail("Expected a name")
+    if (i == from) fail(s"Expected the name of an anchor after '${buf(pos)}'")
     pos = i
     substring(from, i)
   }

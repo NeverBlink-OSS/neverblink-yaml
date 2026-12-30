@@ -25,7 +25,7 @@ schema.get("missing")                             // None
 schema("name").line                               // where it is in the text
 ```
 
-By default, the reader refuses anchors, aliases and custom tags. `YamlOptions` can allow them:
+By default, anchors, aliases and custom tags are errors in a tree. `YamlOptions` can allow them:
 
 ```scala
 Yaml.read(text, YamlOptions(aliases = true, tags = Set("!template")))

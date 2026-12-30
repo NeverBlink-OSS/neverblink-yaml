@@ -20,12 +20,13 @@ trait YamlSink {
     */
   def key(name: String): Unit
 
-  /** Adds a scalar. Throws an `IllegalArgumentException` if `text` is not valid for `kind`.
+  /** Adds a scalar. Throws an `IllegalArgumentException` if there is no custom tag and `text` is
+    * not valid for `kind`.
     *
     * @param text
     *   the text of the value
     * @param kind
-    *   the type of the value. It is ignored if there is a custom tag, and the value is a string.
+    *   the type of the value. With a custom tag, it is ignored and the value is a string.
     * @param tag
     *   a custom tag or null
     */

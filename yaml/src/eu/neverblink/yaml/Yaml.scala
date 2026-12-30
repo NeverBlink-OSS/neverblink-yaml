@@ -625,8 +625,8 @@ object Yaml {
     /** Returns a mapping with the entries in this order.
       *
       * @param old
-      *   a mapping with the first entries of `entries`. The new mapping takes the positions of
-      *   these keys from it.
+      *   the original mapping. Its entries come first in `entries`, and their keys keep their
+      *   positions in the text.
       */
     private[Yaml] def from(
         entries: IterableOnce[(String, Yaml)],

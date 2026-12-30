@@ -43,18 +43,21 @@ private[yaml] object Keys {
     else new Keys(table, null)
   }
 
-  /** The maximum number of used slots in a row. Keys that weren't chosen for it stay far below. */
+  /** The maximum number of used slots in a row. Ordinary keys have much shorter runs. */
   private final val MaxRun = 1024
 
   /** Returns whether a lookup of an absent key could take many steps. */
   private def hasLongRun(table: Array[Int]): Boolean = {
+    // A lookup goes on at the first slot after the last one, so these runs are added
+    var first = 0
+    while (first <= MaxRun && first < table.length && table(first) != 0) first += 1
     var run = 0
-    var i = 0
+    var i = first
     while (i < table.length && run <= MaxRun) {
       run = if (table(i) == 0) 0 else run + 1
       i += 1
     }
-    run > MaxRun
+    first + run > MaxRun
   }
 
   /** Returned by [[fill]] if all keys are different. */

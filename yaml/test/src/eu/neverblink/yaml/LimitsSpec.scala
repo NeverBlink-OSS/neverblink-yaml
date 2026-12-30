@@ -205,12 +205,16 @@ class LimitsSpec extends AnyWordSpec, Matchers {
       val start = System.nanoTime
       val builder = new YamlBuilder
       builder.mappingStart()
-      for (key <- keys ++ keys) {
+      for ((key, i) <- (keys ++ keys).zipWithIndex) {
         builder.key(key)
-        builder.int(1)
+        builder.int(i)
       }
       builder.mappingEnd()
-      builder.result() shouldBe Yaml.Mapping.from((keys ++ keys).map(_ -> Yaml.int(1)))
+      val expected = keys.zipWithIndex.map((key, i) => key -> Yaml.int(i + keys.size))
+      builder.result() match {
+        case m: Yaml.Mapping => m.entries.toSeq shouldBe expected
+        case other => fail(s"Expected a mapping but found ${other.typeName}")
+      }
       (System.nanoTime - start) / 1e9 should be < 10.0
     }
 
