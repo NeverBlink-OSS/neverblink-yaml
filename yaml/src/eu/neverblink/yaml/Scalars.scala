@@ -68,7 +68,8 @@ private[yaml] object Scalars {
     }
 
   /** Returns the number `s` in a form that has the same value in YAML 1.1 and 1.2. In YAML 1.1,
-    * `012` is octal, `0o17` is a string, and a float needs a decimal point and a signed exponent.
+    * `012` is octal and `0o17` is a string. A float needs a decimal point, and its exponent needs a
+    * sign.
     */
   def portableNumber(s: String, kind: Int): String = {
     val from = if (s.charAt(0) == '+' || s.charAt(0) == '-') 1 else 0

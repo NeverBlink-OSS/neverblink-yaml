@@ -46,15 +46,25 @@ class LimitsSpec extends AnyWordSpec, Matchers {
       problem("- 1\n" * 2000, options.copy(maxAliasedNodes = 1000)) shouldBe ""
     }
 
-    "refuse an alias of a long text as a key" in {
-      def text(n: Int) = s"[&a ${"k" * n}, {*a : 1}]"
-      problem(text(1024), YamlOptions(aliases = true)) shouldBe ""
-      problem(text(1025), YamlOptions(aliases = true)) shouldBe
-        "An alias as a key can't have more than 1024 characters"
-      problem(
-        text(0).replace("&a ", "&a " + "\uD83D\uDE00" * 1024),
-        YamlOptions(aliases = true),
-      ) shouldBe ""
+    "count long texts as several nodes in aliases" in {
+      val options = YamlOptions(aliases = true, maxAliasedNodes = 1000)
+      val message = "The aliases repeat more than 1000 nodes"
+      // Each text counts as 100 nodes
+      val text = "0" * (99 * 64)
+      problem(s"- &a $text\n" + "- *a\n" * 10, options) shouldBe ""
+      problem(s"- &a $text\n" + "- *a\n" * 11, options) shouldBe message
+      problem(s"- &a $text\n" + "- {*a : 1}\n" * 11, options) shouldBe message
+      problem(s"- &a [$text]\n" + "- *a\n" * 10, options) shouldBe message
+      problem(s"- &a {? $text : 1}\n" + "- *a\n" * 10, options) shouldBe message
+    }
+
+    "read short and long lines in turn" in {
+      val lines = for (i <- 1 to 40) yield (if (i % 10 == 0) "x y" * 200000 else s"x$i")
+      val text = lines.map(line => s"- $line\n- '$line'''\n").mkString
+      val expected = Yaml.seq(lines.flatMap(line => Seq(line, line + "'")).map(Yaml.string)*)
+      Yaml.read(text) shouldBe expected
+      Yaml.readFrom(new java.io.StringReader(text)) shouldBe expected
+      Yaml.readAll(s"$text---\n$text").toList shouldBe Seq(expected, expected)
     }
 
     "count the levels that aliases add" in {

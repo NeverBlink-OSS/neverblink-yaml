@@ -8,9 +8,9 @@ import scala.annotation.switch
 
 /** Reads YAML 1.2 as a stream of events. Each call of [[next]] reads one event.
   *
-  * The reader supports all of YAML 1.2, including anchors, tags and streams of documents. It limits
-  * the nesting depth, and the length of a prefix in a `%TAG` directive to 256 characters. Use
-  * [[Yaml.parse]] to read a document with the same data as JSON.
+  * The reader supports all of YAML 1.2, including anchors, tags and streams of documents. The
+  * default nesting limit is 256 levels. A prefix in a `%TAG` directive can have at most 256
+  * characters. Use [[Yaml.parse]] to read a document as a tree with the same structure as JSON.
   *
   * The fields of the reader have the details of the last event. The reader keeps the current line,
   * the current scalar and the open collections in memory. It also keeps the tag handles of the
@@ -1048,7 +1048,7 @@ final class YamlReader private (
         more = indent > n && !eof && marker == NoMarker && !sawComment
       }
     }
-    text = sb.toString
+    text = finish(sb)
     width = 0
   }
 
@@ -1069,7 +1069,7 @@ final class YamlReader private (
         sb.append(buf, from, end - from)
         buf(pos) == '\n' && nextFlowPlain()
       }) {}
-      text = sb.toString
+      text = finish(sb)
       width = 0
     }
   }
@@ -1148,7 +1148,7 @@ final class YamlReader private (
         }
         if (more) while (buf(i) != '\'' && buf(i) != '\n') i += 1
       }
-      text = sb.toString
+      text = finish(sb)
     }
     pos = i + 1
     width = if (lineNo == startLine) pos - open else 0
@@ -1181,7 +1181,7 @@ final class YamlReader private (
         i = quotedRun(i)
       }
       sb.append(buf, from, i - from)
-      text = sb.toString
+      text = finish(sb)
     }
     pos = i + 1
     width = if (lineNo == startLine) pos - open else 0
@@ -1370,7 +1370,7 @@ final class YamlReader private (
     else if (chomp == ' ' && hasContent) sb.append('\n')
     if (!more && !examine()) nextContent()
 
-    text = sb.toString
+    text = finish(sb)
     style = if (folded) YamlStyle.Folded else YamlStyle.Literal
     YamlEvent.Scalar
   }
@@ -1537,7 +1537,9 @@ final class YamlReader private (
       if (buf.length >= MaxBuffer)
         throw YamlError("The line is too long", lineNo + 1, 1, "")
       buf = java.util.Arrays.copyOf(buf, math.min(buf.length.toLong * 2, MaxBuffer.toLong).toInt)
-    }
+    } else if (buf.length > MaxIdle && kept < buf.length / 8)
+      // Release memory after a long line
+      buf = java.util.Arrays.copyOf(buf, buf.length / 2)
     val space = buf.length - 1 - kept
     val n =
       if (string ne null) {
@@ -1598,6 +1600,12 @@ final class YamlReader private (
     if (builder eq null) builder = new java.lang.StringBuilder
     else builder.setLength(0)
     builder
+  }
+
+  /** Returns the text of the builder, and releases it if it is large. */
+  private def finish(sb: java.lang.StringBuilder): String = {
+    if (sb.length > MaxIdle) builder = null
+    sb.toString
   }
 
   /** Returns the text of the current line from `from` to `until`. Short strings come from the
@@ -1710,6 +1718,9 @@ object YamlReader {
 
   private final val BufferSize = 16 * 1024
   private final val MaxBuffer = Int.MaxValue - 16
+
+  /** The maximum size of a buffer that is kept after its text was read. */
+  private final val MaxIdle = 64 * 1024
 
   /** The maximum length of a string in the cache. Longer strings rarely repeat. */
   private final val MaxShared = 64

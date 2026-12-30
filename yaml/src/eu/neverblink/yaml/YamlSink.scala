@@ -11,6 +11,13 @@ trait YamlSink {
   def mappingEnd(): Unit
   def sequenceStart(tag: String = null): Unit
   def sequenceEnd(): Unit
+
+  /** Adds the key of the next value.
+    *
+    * Don't add the same key to a mapping twice. [[YamlBuilder]] then keeps the last value, but
+    * [[YamlWriter]] writes both, and the reader refuses the document. The writer doesn't check
+    * this, because it would have to keep all keys in memory.
+    */
   def key(name: String): Unit
 
   /** Adds a scalar. Throws an `IllegalArgumentException` if `text` is not valid for `kind`.

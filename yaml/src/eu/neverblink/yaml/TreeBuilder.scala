@@ -22,7 +22,9 @@ private[yaml] final class TreeBuilder(reader: YamlReader, options: YamlOptions) 
 
   private var anchors: java.util.HashMap[String, Anchor] = null
 
-  /** The number of nodes read so far. An alias counts as all nodes of its anchor. */
+  /** The number of nodes read so far, as [[sizeOf]] counts them. An alias counts as all nodes of
+    * its anchor.
+    */
   private var nodes = 0L
   private var aliasedNodes = 0L
 
@@ -41,9 +43,20 @@ private[yaml] final class TreeBuilder(reader: YamlReader, options: YamlOptions) 
       }
       val root = values(0)
       values(0) = null
-      anchors = null
+      release()
       root
     }
+
+  /** Releases memory that the next document may not need. */
+  private def release(): Unit = {
+    anchors = null
+    if (values.length > MaxIdle) values = new Array[Yaml](32)
+    if (keys.length > MaxIdle) {
+      keys = new Array[String](32)
+      places = new Array[Long](32)
+    }
+    if ((table ne null) && table.length > MaxIdle) table = null
+  }
 
   private def read(event: Int): Unit = {
     val expectsKey = depth > 0 && {
@@ -73,9 +86,6 @@ private[yaml] final class TreeBuilder(reader: YamlReader, options: YamlOptions) 
           if (anchor.isMergeKey) failMergeKey()
           anchor.node match {
             case s: Yaml.Scalar if s.tag ne null => fail("A key can't have a custom tag")
-            case s: Yaml.Scalar if YamlReader.isLongerThan(s.text, YamlReader.MaxKey) =>
-              // Comparing such keys in many mappings would take too much time
-              fail(s"An alias as a key can't have more than ${YamlReader.MaxKey} characters")
             case s: Yaml.Scalar if s.kind != YamlKind.Null => addKey(s.text)
             case _ => fail("A key must be a scalar other than null")
           }
@@ -98,7 +108,7 @@ private[yaml] final class TreeBuilder(reader: YamlReader, options: YamlOptions) 
     if (isPlain && reader.text == MergeKey) failMergeKey()
     if (isPlain && (reader.anchor eq null)) {
       // Most keys are plain and need no node
-      nodes += 1
+      nodes += sizeOf(reader.text)
       if (Scalars.kindOf(reader.text) == Scalars.Null) fail("A key can't be null")
     } else {
       val key = scalar()
@@ -140,10 +150,10 @@ private[yaml] final class TreeBuilder(reader: YamlReader, options: YamlOptions) 
             Scalars.Str
         }
     val node = Yaml.Scalar.make(text, kind, custom, reader.line, reader.column, reader.width)
-    nodes += 1
+    nodes += sizeOf(text)
     if (reader.anchor ne null) {
       val anchor = newAnchor()
-      anchor.complete(node, nodes = 1, height = 0)
+      anchor.complete(node, sizeOf(text), height = 0)
       anchor.isMergeKey = plain && (tag eq null) && text == MergeKey
     }
     node
@@ -239,7 +249,7 @@ private[yaml] final class TreeBuilder(reader: YamlReader, options: YamlOptions) 
     anchor
   }
 
-  /** Fails if there is a duplicate among the keys from index `from` on. */
+  /** Fails if two keys at or after index `from` are equal. */
   private def checkUnique(from: Int): Unit = {
     val keys = this.keys
     val n = keyCount - from
@@ -287,6 +297,12 @@ private[yaml] final class TreeBuilder(reader: YamlReader, options: YamlOptions) 
 private object TreeBuilder {
 
   final val MergeKey = "<<"
+
+  /** The maximum size of an array that is kept for the next document. */
+  final val MaxIdle = 16 * 1024
+
+  /** Returns the size of a scalar for the limit on aliases. A long text counts as several nodes. */
+  def sizeOf(text: String): Long = 1L + text.length / 64
 
   /** An open collection. */
   final class Frame {
