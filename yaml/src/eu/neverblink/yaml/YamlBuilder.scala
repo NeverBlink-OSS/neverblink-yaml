@@ -27,7 +27,8 @@ final class YamlBuilder extends YamlSink {
   override def scalar(text: String, kind: YamlKind, tag: String = null): Unit =
     add(Yaml.Scalar.make(text, kind.ordinal, tag, 0, 0, 0))
 
-  /** The node of the events so far. Throws an exception if they don't make one whole node. */
+  /** Returns the node of the events so far. Throws an exception if they don't make one whole node.
+    */
   def result(): Yaml = {
     if ((root eq null) || !open.isEmpty) throw new IllegalStateException("The node is not whole")
     root

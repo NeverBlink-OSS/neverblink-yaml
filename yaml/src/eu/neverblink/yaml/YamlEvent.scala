@@ -42,6 +42,6 @@ object YamlTag {
   final val Seq = "tag:yaml.org,2002:seq"
   final val Map = "tag:yaml.org,2002:map"
 
-  /** The tag `!`, which says that a scalar is a string whatever its text. */
+  /** The tag `!`, which makes a scalar a string whatever its text is. */
   final val NonSpecific = "!"
 }

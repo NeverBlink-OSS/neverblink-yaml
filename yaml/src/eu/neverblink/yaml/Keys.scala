@@ -5,7 +5,7 @@ package eu.neverblink.yaml
   */
 private[yaml] final class Keys private (table: Array[Int], sorted: Array[Int]) {
 
-  /** The index of `key` in `keys`, the array that this was made for, or -1. */
+  /** Returns the index of `key` in `keys`, the array that this was made for, or -1. */
   def find(keys: Array[String], key: String): Int =
     if (table ne null) {
       val mask = table.length - 1
@@ -47,7 +47,7 @@ private[yaml] object Keys {
   /** Returned by [[fill]] if the hash codes of the keys are not of use. */
   final val TooSlow = -2
 
-  /** The size of the table for `n` keys, a power of two. */
+  /** Returns the size of the table for `n` keys, a power of two. */
   def tableSize(n: Int): Int = Integer.highestOneBit(math.max(n, 2) * 2 - 1) << 1
 
   /** Puts the keys from `from` to `until` into `table`, as their distance from `from` plus one.
@@ -73,7 +73,7 @@ private[yaml] object Keys {
     Unique
   }
 
-  /** The distances of the keys from `from`, in the order of the keys. */
+  /** Returns the distances of the keys from `from`, in the order of the keys. */
   def sort(keys: Array[String], from: Int, until: Int): Array[Int] = {
     val order = Array.tabulate[Integer](until - from)(i => i)
     java.util.Arrays.sort(

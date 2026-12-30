@@ -11,7 +11,7 @@ private[yaml] object Scalars {
   final val Float = 3
   final val Str = 4
 
-  /** The type of a plain scalar in the core schema of YAML 1.2. */
+  /** Returns the type of a plain scalar in the core schema of YAML 1.2. */
   def kindOf(s: String): Int = {
     val length = s.length
     if (length == 0) Null
@@ -57,7 +57,7 @@ private[yaml] object Scalars {
     Str
   }
 
-  /** Whether `s` is an infinity, or not a number, after its sign, which ends at `from`. */
+  /** Returns whether `s` is an infinity, or not a number, after its sign, which ends at `from`. */
   private def isSpecialFloat(s: String, from: Int): Boolean =
     s.length - from == 4 && {
       val word = s.substring(from + 1)
@@ -79,8 +79,8 @@ private[yaml] object Scalars {
 
   // ---- Writing ----
 
-  /** Whether the string `s` needs quotes in block style. It does if it would read back as other
-    * than the same string, in YAML 1.2 or in YAML 1.1, which PyYAML and others still read.
+  /** Returns whether the string `s` needs quotes in block style. It does if it would read back as
+    * other than the same string, in YAML 1.2 or in YAML 1.1, which PyYAML and others still read.
     */
   def needsQuotes(s: String): Boolean = {
     val length = s.length
@@ -118,19 +118,19 @@ private[yaml] object Scalars {
     previous == ' ' || previous == ':'
   }
 
-  /** Whether the surrogate at `i` is a part of a pair. */
+  /** Returns whether the surrogate at `i` is a part of a pair. */
   def isPair(s: String, i: Int): Boolean =
     if (Character.isHighSurrogate(s.charAt(i)))
       i + 1 < s.length && Character.isLowSurrogate(s.charAt(i + 1))
     else i > 0 && Character.isHighSurrogate(s.charAt(i - 1))
 
-  /** Whether `s` starts as a document marker does. */
+  /** Returns whether `s` starts as a document marker does. */
   private def isMarker(s: String): Boolean = {
     val c = s.charAt(0)
     s.length >= 3 && s.charAt(1) == c && s.charAt(2) == c && (s.length == 3 || s.charAt(3) <= ' ')
   }
 
-  /** Whether `s` is a boolean or null in YAML 1.1 or 1.2. */
+  /** Returns whether `s` is a boolean or null in YAML 1.1 or 1.2. */
   private def isWord(s: String): Boolean = s match {
     case "null" | "Null" | "NULL" | "true" | "True" | "TRUE" | "false" | "False" | "FALSE" | "yes" |
         "Yes" | "YES" | "no" | "No" | "NO" | "on" | "On" | "ON" | "off" | "Off" | "OFF" =>
@@ -138,8 +138,8 @@ private[yaml] object Scalars {
     case _ => false
   }
 
-  /** Whether `s` is a number or a date in YAML 1.1 or 1.2. It is also true for some texts that only
-    * look like one, such as `12:99`.
+  /** Returns whether `s` is a number or a date in YAML 1.1 or 1.2. It is also true for some texts
+    * that only look like one, such as `12:99`.
     */
   private def isNumberLike(s: String): Boolean = numberKind(s) != Str || isYaml11Number(s)
 
@@ -194,8 +194,8 @@ private[yaml] object Scalars {
       i == s.length
     }
 
-  /** Whether `c` can be written without an escape. PyYAML takes U+2028 and U+2029 for line breaks,
-    * and U+0085 is one in YAML 1.1.
+  /** Returns whether `c` can be written without an escape. PyYAML takes U+2028 and U+2029 for line
+    * breaks, and U+0085 is one in YAML 1.1.
     */
   def isPrintable(c: Char): Boolean =
     c >= ' ' && c < '\u007F' ||

@@ -1,6 +1,6 @@
 package eu.neverblink.yaml
 
-/** Says what is wrong with a YAML document, and where.
+/** A problem in a YAML document, and its place.
   *
   * @param problem
   *   what is wrong, without the place
@@ -20,7 +20,7 @@ final class YamlError private (
     sourceColumn: Int,
 ) extends Exception(null, null, false, false) {
 
-  /** The problem, its place and the text there, with a mark below it. */
+  /** Returns the problem, its place and the text there, with a mark below it. */
   override def getMessage: String = {
     val place = if (line > 0) s"$problem at line $line, column $column" else problem
     if (source.isEmpty) place
@@ -74,7 +74,7 @@ object YamlError {
       Scalars.appendHex(c, sb)
     }
 
-  /** Whether `c` changes the direction of the text around it. */
+  /** Returns whether `c` changes the direction of the text around it. */
   private def isDirectional(c: Char): Boolean =
     c >= '\u202A' && c <= '\u202E' || c >= '\u2066' && c <= '\u2069' || c == '\u200E' || c == '\u200F'
 }

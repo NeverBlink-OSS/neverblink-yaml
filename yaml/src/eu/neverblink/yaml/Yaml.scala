@@ -30,21 +30,23 @@ import java.io.{Reader, StringWriter, Writer}
   */
 sealed abstract class Yaml(val tag: String, val line: Int, val column: Int) {
 
-  /** The length of a scalar that is on one line, with its quotes, or 0 for other nodes. */
+  /** Returns the length of a scalar that is on one line, with its quotes, or 0 for other nodes. */
   def width: Int = 0
 
-  /** What the node is, for messages. */
+  /** Describes the node for messages, such as `a string`. */
   def typeName: String
 
   // ---- Reading ----
 
-  /** The value of `key`, if the node is a mapping that has it. */
+  /** Returns the value of `key`, if the node is a mapping that has it. */
   def get(key: String): Option[Yaml] = None
 
-  /** The item at `index`, if the node is a sequence that has it. */
+  /** Returns the item at `index`, if the node is a sequence that has it. */
   def get(index: Int): Option[Yaml] = None
 
-  /** The value of `key`. Throws a [[YamlError]] with the place of the node if there is none. */
+  /** Returns the value of `key`. Throws a [[YamlError]] with the place of the node if there is
+    * none.
+    */
   final def apply(key: String): Yaml = this match {
     case m: Yaml.Mapping =>
       val i = m.indexOf(key)
@@ -53,7 +55,9 @@ sealed abstract class Yaml(val tag: String, val line: Int, val column: Int) {
     case _ => fail(s"Expected a mapping but found $typeName")
   }
 
-  /** The item at `index`. Throws a [[YamlError]] with the place of the node if there is none. */
+  /** Returns the item at `index`. Throws a [[YamlError]] with the place of the node if there is
+    * none.
+    */
   final def apply(index: Int): Yaml = this match {
     case s: Yaml.Sequence =>
       if (index < 0 || index >= s.size) fail(s"There is no item $index among the ${s.size} items")
@@ -61,25 +65,25 @@ sealed abstract class Yaml(val tag: String, val line: Int, val column: Int) {
     case _ => fail(s"Expected a sequence but found $typeName")
   }
 
-  /** The text of a scalar other than null. A number or boolean gives its text in the document, such
-    * as `1.0`.
+  /** Returns the text of a scalar other than null. A number or boolean gives its text in the
+    * document, such as `1.0`.
     */
   def asString: Option[String] = None
 
   def asBoolean: Option[Boolean] = None
 
-  /** The value of an integer that fits in a `Long`. */
+  /** Returns the value of an integer that fits in a `Long`. */
   def asLong: Option[Long] = None
 
-  /** The value of an integer that fits in an `Int`. */
+  /** Returns the value of an integer that fits in an `Int`. */
   final def asInt: Option[Int] = asLong.collect { case n if n.isValidInt => n.toInt }
 
-  /** The nearest `Double` to a number. */
+  /** Returns the nearest `Double` to a number. */
   def asDouble: Option[Double] = None
 
-  /** The exact value of a number. There is none for infinity, for what is not a number, and for a
-    * number with more than [[Yaml.MaxDigits]] digits, or as large an exponent. Such a number could
-    * take up all memory in a calculation.
+  /** Returns the exact value of a number. There is none for infinity, for what is not a number, and
+    * for a number with more than [[Yaml.MaxDigits]] digits, or as large an exponent. Such a number
+    * could take up all memory in a calculation.
     */
   def asBigDecimal: Option[BigDecimal] = None
 
@@ -112,7 +116,7 @@ sealed abstract class Yaml(val tag: String, val line: Int, val column: Int) {
 
   // ---- Editing ----
 
-  /** The mapping with the value of a key set. A new key goes to the end. */
+  /** Returns the mapping with the value of a key set. A new key goes to the end. */
   final def +(entry: (String, Yaml)): Yaml.Mapping = {
     val m = mapping
     val i = m.indexOf(entry._1)
@@ -128,13 +132,13 @@ sealed abstract class Yaml(val tag: String, val line: Int, val column: Int) {
     }
   }
 
-  /** The mapping with the values of these keys set, as with `+` for each. */
+  /** Returns the mapping with the values of these keys set, as with `+` for each. */
   final def ++(entries: Iterable[(String, Yaml)]): Yaml.Mapping = {
     val m = mapping
     Yaml.Mapping.from(m.entries ++ entries, tag, line, column, m)
   }
 
-  /** The mapping without `key`. */
+  /** Returns the mapping without `key`. */
   final def -(key: String): Yaml.Mapping = {
     val m = mapping
     val i = m.indexOf(key)
@@ -150,7 +154,8 @@ sealed abstract class Yaml(val tag: String, val line: Int, val column: Int) {
       )
   }
 
-  /** The mapping with the value of `key` changed by `f`. It is the same if it doesn't have `key`.
+  /** Returns the mapping with the value of `key` changed by `f`. It is the same if it doesn't have
+    * `key`.
     */
   final def updated(key: String)(f: Yaml => Yaml): Yaml.Mapping = {
     val m = mapping
@@ -158,8 +163,8 @@ sealed abstract class Yaml(val tag: String, val line: Int, val column: Int) {
     if (i < 0) m else m.withValue(i, f(m.valueAt(i)))
   }
 
-  /** The mapping with `key` renamed, in the same place. It is the same if it doesn't have `key`.
-    * Throws a [[YamlError]] if there is another entry with the new name.
+  /** Returns the mapping with `key` renamed, in the same place. It is the same if it doesn't have
+    * `key`. Throws a [[YamlError]] if there is another entry with the new name.
     */
   final def renameKey(key: String, name: String): Yaml.Mapping = {
     val m = mapping
@@ -173,7 +178,9 @@ sealed abstract class Yaml(val tag: String, val line: Int, val column: Int) {
     }
   }
 
-  /** The node with the one at `path` changed by `f`. Throws a [[YamlError]] if there is none. */
+  /** Returns the node with the one at `path` changed by `f`. Throws a [[YamlError]] if there is
+    * none.
+    */
   final def updatedAt(path: (String | Int)*)(f: Yaml => Yaml): Yaml = {
     // The nodes on the path, then each is replaced from the last one up
     val nodes = path.scanLeft(this)((node, step) =>
@@ -217,7 +224,7 @@ sealed abstract class Yaml(val tag: String, val line: Int, val column: Int) {
     writer.flush()
   }
 
-  /** The start of the node as YAML. Use [[write]] for all of it. */
+  /** Returns the start of the node as YAML. Use [[write]] for all of it. */
   final override def toString: String = {
     val out = new Yaml.ShortWriter
     try write(out)
@@ -284,7 +291,7 @@ object Yaml {
 
   // ---- Making nodes ----
 
-  /** A string, whatever its text is. */
+  /** Returns a string, whatever its text is. */
   def string(value: String): Scalar = Scalar.make(nonNull(value), Scalars.Str, null, 0, 0, 0)
 
   def bool(value: Boolean): Scalar =
@@ -318,7 +325,9 @@ object Yaml {
 
   def seq(items: Yaml*): Sequence = Sequence.from(items)
 
-  /** A mapping with the entries in this order. If a key is there twice, the last value is used. */
+  /** Returns a mapping with the entries in this order. If a key is there twice, the last value is
+    * used.
+    */
   def map(entries: (String, Yaml)*): Mapping = Mapping.from(entries)
 
   // ---- Nodes ----
@@ -411,10 +420,10 @@ object Yaml {
     ): Scalar =
       new Scalar(text, tag, line, column, (if (width > MaxWidth) 0 else width) << 3 | kind)
 
-    /** The scalar that a plain text reads as, such as an integer for `12`. */
+    /** Returns the scalar that a plain text reads as, such as an integer for `12`. */
     def ofPlain(text: String): Scalar = make(text, Scalars.kindOf(text), null, 0, 0, 0)
 
-    /** A string with a custom tag, such as `!template`. */
+    /** Returns a string with a custom tag, such as `!template`. */
     def tagged(tag: String, text: String): Scalar =
       make(nonNull(text), Scalars.Str, nonNull(tag), 0, 0, 0)
 
@@ -435,7 +444,7 @@ object Yaml {
     def items: IndexedSeq[Yaml] =
       scala.collection.immutable.ArraySeq.unsafeWrapArray(valueArray)
 
-    /** The item at `index`, which must be in the sequence. */
+    /** Returns the item at `index`, which must be in the sequence. */
     def valueAt(index: Int): Yaml = valueArray(index)
 
     override def get(index: Int): Option[Yaml] =
@@ -443,11 +452,11 @@ object Yaml {
 
     override def typeName: String = "a sequence"
 
-    /** The sequence with each item changed by `f`. */
+    /** Returns the sequence with each item changed by `f`. */
     def map(f: Yaml => Yaml): Sequence =
       new Sequence(valueArray.map(item => nonNull(f(item))), tag, line, column)
 
-    /** The sequence with an item added at the end. */
+    /** Returns the sequence with an item added at the end. */
     def :+(item: Yaml): Sequence = {
       val values = java.util.Arrays.copyOf(valueArray, valueArray.length + 1)
       values(valueArray.length) = nonNull(item)
@@ -489,7 +498,7 @@ object Yaml {
     def keys: IndexedSeq[String] =
       scala.collection.immutable.ArraySeq.unsafeWrapArray(keyArray)
 
-    /** The entries, in the order of the document. */
+    /** Returns the entries, in the order of the document. */
     def entries: Iterator[(String, Yaml)] =
       Iterator.tabulate(keyArray.length)(i => (keyArray(i), valueArray(i)))
 
@@ -502,31 +511,31 @@ object Yaml {
       }
     }
 
-    /** The key of the entry at `index`, which must be in the mapping. */
+    /** Returns the key of the entry at `index`, which must be in the mapping. */
     def keyAt(index: Int): String = keyArray(index)
 
-    /** The key of the entry at `index` as a string node, which has the place of the key. */
+    /** Returns the key of the entry at `index` as a string node, which has the place of the key. */
     def keyNode(index: Int): Scalar =
       Scalar.make(keyArray(index), Scalars.Str, null, keyLine(index), keyColumn(index), 0)
 
-    /** The key of the entry at `index` as the scalar that its text reads as, such as an integer for
-      * `12`, with the place of the key. It doesn't tell whether the key was in quotes.
+    /** Returns the key of the entry at `index` as the scalar that its text reads as, such as an
+      * integer for `12`, with the place of the key. It doesn't tell whether the key was in quotes.
       */
     def plainKeyNode(index: Int): Scalar = {
       val key = keyArray(index)
       Scalar.make(key, Scalars.kindOf(key), null, keyLine(index), keyColumn(index), 0)
     }
 
-    /** The value of the entry at `index`, which must be in the mapping. */
+    /** Returns the value of the entry at `index`, which must be in the mapping. */
     def valueAt(index: Int): Yaml = valueArray(index)
 
-    /** The line of the key at `index`, from 1, or 0 if it was not read from text. */
+    /** Returns the line of the key at `index`, from 1, or 0 if it was not read from text. */
     def keyLine(index: Int): Int = if (places eq null) 0 else (places(index) >>> 32).toInt
 
-    /** The column of the key at `index`, from 1, or 0 if it was not read from text. */
+    /** Returns the column of the key at `index`, from 1, or 0 if it was not read from text. */
     def keyColumn(index: Int): Int = if (places eq null) 0 else places(index).toInt
 
-    /** The index of the entry with `key`, or -1. */
+    /** Returns the index of the entry with `key`, or -1. */
     def indexOf(key: String): Int = {
       val keys = keyArray
       if (keys.length <= Keys.Few) {
@@ -552,7 +561,7 @@ object Yaml {
 
     override def typeName: String = "a mapping"
 
-    /** The mapping with each value changed by `f`. */
+    /** Returns the mapping with each value changed by `f`. */
     def mapValues(f: (String, Yaml) => Yaml): Mapping = {
       val values = new Array[Yaml](size)
       var i = 0
@@ -563,7 +572,7 @@ object Yaml {
       new Mapping(keyArray, values, places, tag, line, column)
     }
 
-    /** The mapping with only the entries for which `f` is true. */
+    /** Returns the mapping with only the entries for which `f` is true. */
     def filter(f: (String, Yaml) => Boolean): Mapping = {
       val kept = keyArray.indices.filter(i => f(keyArray(i), valueArray(i))).toArray
       new Mapping(
@@ -583,8 +592,8 @@ object Yaml {
   object Mapping {
     val empty: Mapping = new Mapping(NoKeys, NoNodes, null, null, 0, 0)
 
-    /** A mapping with the entries in this order. If a key is there twice, it keeps its first place
-      * and has the last value.
+    /** Returns a mapping with the entries in this order. If a key is there twice, it keeps its
+      * first place and has the last value.
       */
     def from(entries: IterableOnce[(String, Yaml)]): Mapping = from(entries, null, 0, 0, empty)
 
@@ -696,7 +705,9 @@ object Yaml {
     true
   }
 
-  /** The sum of a hash of each node and the path to it. The order of keys then doesn't matter. */
+  /** Returns the sum of a hash of each node and the path to it. The order of keys then doesn't
+    * matter.
+    */
   private def hash(root: Yaml): Int = {
     val nodes = new java.util.ArrayDeque[Yaml]
     val paths = new java.util.ArrayDeque[Integer]

@@ -26,7 +26,7 @@ private[yaml] final class TreeBuilder(reader: YamlReader, options: YamlOptions) 
   private var nodes = 0L
   private var aliasedNodes = 0L
 
-  /** The next document, or null at the end of the input. */
+  /** Returns the next document, or null at the end of the input. */
   def next(): Yaml =
     if (reader.next() == YamlEvent.StreamEnd) null
     else {

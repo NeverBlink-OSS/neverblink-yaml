@@ -7,6 +7,11 @@ class YamlSpec extends AnyWordSpec, Matchers {
   private def problem(text: String, options: YamlOptions = YamlOptions.default): String =
     Yaml.parse(text, options).fold(e => s"${e.problem} at ${e.line}:${e.column}", _.toString)
 
+  private def mapping(node: Yaml): Yaml.Mapping = node match {
+    case m: Yaml.Mapping => m
+    case other => fail(s"Expected a mapping but found ${other.typeName}")
+  }
+
   private val schema = Yaml.read(
     """name: people
       |prefixes:
@@ -52,7 +57,7 @@ class YamlSpec extends AnyWordSpec, Matchers {
       )
       for ((kind, texts) <- types; text <- texts)
         withClue(s"'$text': ") {
-          Yaml.read(s"a: $text")("a").asInstanceOf[Yaml.Scalar].kind shouldBe kind
+          Yaml.read(s"a: $text")("a") should matchPattern { case Yaml.Scalar(_, `kind`) => }
           YamlKind.ofPlain(text) shouldBe kind
         }
     }
@@ -188,10 +193,10 @@ class YamlSpec extends AnyWordSpec, Matchers {
       place(root("a")(1)("b")) shouldBe (4, 10, 0)
       place(root("a")(1)("b")("c")(1)) shouldBe (4, 18, 2)
       place(root("d")) shouldBe (6, 3, 1)
-      val b = root("a")(1)("b").asInstanceOf[Yaml.Mapping]
+      val b = mapping(root("a")(1)("b"))
       (b.keyLine(0), b.keyColumn(0)) shouldBe (4, 11)
       (b.keyNode(0), b.keyNode(0).line) shouldBe (Yaml.string("c"), 4)
-      val numbers = Yaml.read("x: 1\n12: 2").asInstanceOf[Yaml.Mapping]
+      val numbers = mapping(Yaml.read("x: 1\n12: 2"))
       numbers.keyNode(1) shouldBe Yaml.string("12")
       (numbers.plainKeyNode(1), numbers.plainKeyNode(1).line) shouldBe (Yaml.int(12), 2)
     }
@@ -209,7 +214,7 @@ class YamlSpec extends AnyWordSpec, Matchers {
       place("a: !t |\n  x", "a") shouldBe (1, 4, 0)
       place("[!t x, &b [1]]", 0) shouldBe (1, 2, 4)
       place("[!t x, &b [1]]", 1) shouldBe (1, 8, 0)
-      val m = Yaml.read("&a b: 1\n&c d: 2", options).asInstanceOf[Yaml.Mapping]
+      val m = mapping(Yaml.read("&a b: 1\n&c d: 2", options))
       (m.keyColumn(0), m.keyColumn(1)) shouldBe (1, 1)
     }
 
@@ -270,7 +275,7 @@ class YamlSpec extends AnyWordSpec, Matchers {
           |      - id
           |      - birthday
           |""".stripMargin
-      edited("prefixes").asInstanceOf[Yaml.Mapping].size shouldBe 2
+      mapping(edited("prefixes")).keys shouldBe Seq("ex", "this")
       a[YamlError] should be thrownBy schema.updatedAt("classes", "Pet")(identity)
     }
 

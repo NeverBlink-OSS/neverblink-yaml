@@ -288,7 +288,7 @@ final class YamlReader private (
         if (handles eq null) handles = new java.util.HashMap[String, String]
         if (handles.put(handle, prefix) ne null) fail("The tag handle is declared twice", from)
       } else {
-        // The spec reserves other directives and says to ignore them
+        // Other directives are reserved, and a reader must ignore them
         if (name.isEmpty) fail("Expected the name of a directive", nameStart)
         while (skipBlanks() != '\n' && buf(pos) != '#') word()
       }
@@ -319,7 +319,8 @@ final class YamlReader private (
 
   // ---- Block collections ----
 
-  /** Whether the current line has an entry of a block collection with the indentation `n`. */
+  /** Returns whether the current line has an entry of a block collection with the indentation `n`.
+    */
   private def atEntry(n: Int): Boolean = !eof && marker == NoMarker && indent == n && !tabbed
 
   private def blockSeqEntry(n: Int): Int =
@@ -392,7 +393,7 @@ final class YamlReader private (
       }
     }
 
-  /** Whether a `:` follows, which makes the node that starts at `from` a key. */
+  /** Returns whether a `:` follows, which makes the node that starts at `from` a key. */
   private def isKey(from: Int): Boolean =
     skipBlanks() == ':' && isBlank(buf(pos + 1)) && {
       if (pos - from > MaxKey) fail(s"A key without '?' has more than $MaxKey characters", from)
@@ -560,7 +561,9 @@ final class YamlReader private (
       }
   }
 
-  /** Whether the current line isn't a part of a node in a collection with the indentation `n`. */
+  /** Returns whether the current line isn't a part of a node in a collection with the indentation
+    * `n`.
+    */
   private def isOutside(n: Int, dashAtParent: Boolean): Boolean =
     indent <= n && !(dashAtParent && atEntry(n) && buf(pos) == '-' && isBlank(buf(pos + 1))) ||
       eof || marker != NoMarker
@@ -767,8 +770,8 @@ final class YamlReader private (
     } else event
   }
 
-  /** Whether the flow collection at the current position is a key: it ends on this line, and a `:`
-    * follows it.
+  /** Returns whether the flow collection at the current position is a key: it ends on this line,
+    * and a `:` follows it.
     */
   private def isFlowKey(block: Boolean): Boolean = {
     val end = math.min(lineEnd, pos + MaxKey)
@@ -887,7 +890,7 @@ final class YamlReader private (
       } else {
         pos = from + 1
         val suffix = tagChars(verbatim = false)
-        // `!` alone says not to resolve the node, even if its handle is declared
+        // `!` alone means that the node is not resolved, even if its handle is declared
         if (suffix.isEmpty) "!"
         else {
           val declared = prefixOf("!")
@@ -1153,7 +1156,7 @@ final class YamlReader private (
     width = if (lineNo == startLine) pos - open else 0
   }
 
-  /** The end of the text from `from` to `until`, without the space at its end. */
+  /** Returns the end of the text from `from` to `until`, without the space at its end. */
   private def trimEnd(from: Int, until: Int): Int = {
     var end = until
     while (end > from && (buf(end - 1) == ' ' || buf(end - 1) == '\t')) end -= 1
@@ -1242,7 +1245,7 @@ final class YamlReader private (
     at + 1
   }
 
-  /** The number in the `n` hex digits after the position `at`. */
+  /** Returns the number in the `n` hex digits after the position `at`. */
   private def hex(at: Int, n: Int): Int = {
     var value = 0
     var i = at + 1
@@ -1553,7 +1556,8 @@ final class YamlReader private (
     builder
   }
 
-  /** The text of the current line from `from` to `until`. Short texts that repeat share a string.
+  /** Returns the text of the current line from `from` to `until`. Short texts that repeat share a
+    * string.
     */
   private def substring(from: Int, until: Int): String = {
     val length = until - from

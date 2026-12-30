@@ -10,8 +10,8 @@ object YamlKind {
 
   private[yaml] def of(ordinal: Int): YamlKind = all(ordinal)
 
-  /** The type that YAML gives to a plain scalar with this text. For example, `12` is an [[Int]],
-    * and `yes` is a [[Str]].
+  /** Returns the type that YAML gives to a plain scalar with this text. For example, `12` is an
+    * [[Int]], and `yes` is a [[Str]].
     */
   def ofPlain(text: String): YamlKind = all(Scalars.kindOf(text))
 }
