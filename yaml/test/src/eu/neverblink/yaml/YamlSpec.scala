@@ -251,6 +251,19 @@ class YamlSpec extends AnyWordSpec, Matchers {
       }
     }
 
+    "have a text only for scalars and aliases" in {
+      for (text <- Seq("&a a: 1\n? b\n: [c: *a, {d}]", "[a]: 1", "- |\n x\n- 'y\n  z'")) {
+        val reader = YamlReader(text)
+        var event = reader.next()
+        while (event != YamlEvent.StreamEnd) {
+          val hasText = event == YamlEvent.Scalar || event == YamlEvent.Alias
+          withClue(s"$text, event $event: ")((reader.text ne null) shouldBe hasText)
+          event = reader.next()
+        }
+        reader.text shouldBe null
+      }
+    }
+
     "find the end of a collection that is a key" in {
       Yaml.read("[? \"] : value\" : x]") shouldBe Yaml.read("[{'] : value': x}]")
       Events.of(YamlReader("[!<!x]> a]: b")) should include("+SEQ\n=VAL <!x]> :a\n-SEQ\n=VAL :b")

@@ -617,6 +617,7 @@ final class YamlReader private (
   private def keep(event: Int): Unit = {
     pending = event
     pendingText = text
+    text = null
     pendingStyle = style
     pendingAnchor = anchor
     pendingTag = tag
