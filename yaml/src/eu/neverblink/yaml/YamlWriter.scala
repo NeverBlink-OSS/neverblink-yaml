@@ -8,10 +8,13 @@ import scala.annotation.switch
   * Collections are in block style with an indentation of two spaces. Strings are plain, or in
   * double quotes if they need quotes. PyYAML, which uses YAML 1.1, reads the same data.
   */
-final class YamlWriter(out: Writer, bufferSize: Int = 4 * 1024) extends YamlSink {
+final class YamlWriter private (out: Writer, bufferSize: Int, maxBuffer: Int) extends YamlSink {
   import YamlWriter.*
 
-  private val buffer = new Array[Char](math.max(bufferSize, 16))
+  def this(out: Writer, bufferSize: Int = 4 * 1024) = this(out, bufferSize, bufferSize)
+
+  // It grows to `maxBuffer` before its text goes to `out`
+  private var buffer = new Array[Char](math.max(bufferSize, 16))
   private var pos = 0
 
   /** Whether each open collection is a mapping, innermost last. */
@@ -270,8 +273,12 @@ final class YamlWriter(out: Writer, bufferSize: Int = 4 * 1024) extends YamlSink
     }
   }
 
+  private def makeSpace(): Unit =
+    if (buffer.length < maxBuffer) buffer = java.util.Arrays.copyOf(buffer, buffer.length * 2)
+    else flushBuffer()
+
   private def put(c: Char): Unit = {
-    if (pos == buffer.length) flushBuffer()
+    if (pos == buffer.length) makeSpace()
     buffer(pos) = c
     pos += 1
   }
@@ -281,7 +288,7 @@ final class YamlWriter(out: Writer, bufferSize: Int = 4 * 1024) extends YamlSink
   private def put(s: String, from: Int, until: Int): Unit = {
     var i = from
     while (i < until) {
-      if (pos == buffer.length) flushBuffer()
+      if (pos == buffer.length) makeSpace()
       val n = math.min(until - i, buffer.length - pos)
       s.getChars(i, i + n, buffer, pos)
       pos += n
@@ -296,6 +303,46 @@ final class YamlWriter(out: Writer, bufferSize: Int = 4 * 1024) extends YamlSink
 }
 
 object YamlWriter {
+
+  /** Returns the text of the events that `emit` sends to the writer. This needs less memory than a
+    * writer with a `StringWriter`.
+    */
+  def text(emit: YamlSink => Unit): String = {
+    val out = new Parts
+    // Most nodes written to a string are small
+    val writer = new YamlWriter(out, 256, 8 * 1024)
+    emit(writer)
+    writer.flush()
+    out.toString
+  }
+
+  /** Keeps the text as a list of strings, and joins them at the end. Unlike a `StringWriter`, it
+    * never copies the text to a larger array.
+    */
+  private final class Parts extends Writer {
+    private var first: String = null
+    private var parts: java.util.StringJoiner = null
+
+    override def write(chars: Array[Char], from: Int, length: Int): Unit = {
+      val part = new String(chars, from, length)
+      if (first eq null) first = part
+      else {
+        if (parts eq null) {
+          parts = new java.util.StringJoiner("")
+          parts.add(first)
+        }
+        parts.add(part)
+      }
+    }
+
+    override def flush(): Unit = ()
+
+    override def close(): Unit = ()
+
+    override def toString: String =
+      if (first eq null) "" else if (parts eq null) first else parts.toString
+  }
+
   private final val NoPending = 0
   private final val PendingMapping = 1
   private final val PendingSequence = 2

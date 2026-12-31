@@ -249,9 +249,35 @@ class WriterSpec extends AnyWordSpec, Matchers, ScalaCheckPropertyChecks {
         out.toString shouldBe n.write
       }
     }
+
+    "return a text of any length" in {
+      YamlWriter.text(_ => ()) shouldBe ""
+      // The writer splits the text into parts of 8192 characters. A part can end between the two
+      // halves of an emoji.
+      for (length <- Seq(254, 255, 256, 257, 8190, 8191, 8192, 8193, 16384, 50000))
+        for (end <- Seq("a", "é", "€", "😀")) {
+          val text = "b" * (length - end.length) + end
+          Yaml.string(text).write shouldBe text + "\n"
+          Yaml.seq(Yaml.string(text), Yaml.string(text)).write shouldBe s"- $text\n- $text\n"
+        }
+    }
   }
 
   "YamlBuilder" should {
+    "keep nothing of a collection for the next one" in {
+      val sizes = Seq(3, 2000, 0, 1, 9, 8, 0, 1025, 2)
+      def make(n: Int, i: Int) =
+        if (i % 2 == 0) Yaml.seq((1 to n).map(Yaml.int(_))*)
+        else Yaml.map((1 to n).map(k => s"$i-$k" -> Yaml.int(k))*)
+      for (shift <- 0 to 1) {
+        val all = Yaml.seq(sizes.zipWithIndex.map((n, i) => make(n, i + shift))*)
+        val builder = new YamlBuilder
+        builder.node(all)
+        builder.result() shouldBe all
+        builder.result().write shouldBe all.write
+      }
+    }
+
     "make the tree of the events" in {
       forAll(node(4), minSuccessful(500)) { n =>
         val builder = new YamlBuilder
