@@ -106,10 +106,10 @@ private[yaml] final class TreeBuilder(reader: YamlReader, options: YamlOptions) 
   private def addKey(): Unit = {
     val isPlain = reader.style == YamlStyle.Plain && (reader.tag eq null)
     if (isPlain && reader.text == MergeKey) failMergeKey()
-    if (isPlain && (reader.anchor eq null)) {
-      // Most keys are plain and need no node
+    if ((reader.tag eq null) && (reader.anchor eq null)) {
+      // Most keys need no node
       nodes += sizeOf(reader.text, null)
-      if (Scalars.kindOf(reader.text) == Scalars.Null) fail("A key can't be null")
+      if (isPlain && Scalars.kindOf(reader.text) == Scalars.Null) fail("A key can't be null")
     } else {
       val key = scalar()
       if (key.tag ne null) fail("A key can't have a custom tag")
@@ -257,17 +257,8 @@ private[yaml] final class TreeBuilder(reader: YamlReader, options: YamlOptions) 
     val keys = this.keys
     val n = keyCount - from
     if (n <= Keys.Few) {
-      var i = from + 1
-      while (i < keyCount) {
-        val key = keys(i)
-        val hash = key.hashCode
-        var j = from
-        while (j < i) {
-          if (keys(j).hashCode == hash && keys(j) == key) failDuplicate(j, i)
-          j += 1
-        }
-        i += 1
-      }
+      val repeated = Keys.findRepeated(keys, from, keyCount)
+      if (repeated != Keys.Unique) failDuplicate(keys.indexOf(keys(repeated), from), repeated)
     } else {
       val size = Keys.tableSize(n)
       if ((table eq null) || table.length < size) table = new Array[Int](size)

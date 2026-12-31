@@ -60,7 +60,7 @@ private[yaml] object Keys {
     first + run > MaxRun
   }
 
-  /** Returned by [[fill]] if all keys are different. */
+  /** Returned by [[fill]] and [[findRepeated]] if all keys are different. */
   final val Unique = -1
 
   /** Returned by [[fill]] if too many keys collide. */
@@ -93,6 +93,24 @@ private[yaml] object Keys {
         s = (s + 1) & mask
       }
       table(s) = i - from + 1
+      i += 1
+    }
+    Unique
+  }
+
+  /** Returns the index of a repeated key from `from` to `until`, or [[Unique]]. It compares each
+    * key with all keys before it, so use it for at most [[Few]] keys.
+    */
+  def findRepeated(keys: Array[String], from: Int, until: Int): Int = {
+    var i = from + 1
+    while (i < until) {
+      val key = keys(i)
+      val hash = key.hashCode
+      var j = from
+      while (j < i) {
+        if (keys(j).hashCode == hash && keys(j) == key) return i
+        j += 1
+      }
       i += 1
     }
     Unique

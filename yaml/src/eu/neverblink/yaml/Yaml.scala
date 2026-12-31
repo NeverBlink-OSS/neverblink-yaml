@@ -1,6 +1,6 @@
 package eu.neverblink.yaml
 
-import java.io.{Reader, StringWriter, Writer}
+import java.io.{Reader, Writer}
 
 /** A node of a YAML document: a [[Yaml.Scalar]], a [[Yaml.Sequence]] or a [[Yaml.Mapping]]. The
   * keys of mappings are strings, so a tree has the same shape as JSON.
@@ -213,14 +213,7 @@ sealed abstract class Yaml(val tag: String, val line: Int, val column: Int) {
   // ---- Writing ----
 
   /** Writes the node as YAML. */
-  final def write: String = {
-    val out = new StringWriter
-    // Most nodes written to a string are small
-    val writer = new YamlWriter(out, 256)
-    writer.node(this)
-    writer.flush()
-    out.toString
-  }
+  final def write: String = YamlWriter.text(_.node(this))
 
   /** Writes the node as YAML to `out`, and flushes `out` but doesn't close it. */
   final def write(out: Writer): Unit = {
@@ -656,9 +649,14 @@ object Yaml {
         oldPlaces: Array[Long],
     ): Mapping = {
       val n = keys.length
-      val table = new Array[Int](Keys.tableSize(n))
       var size = n
-      if (Keys.fill(keys, 0, n, table, table.length) != Keys.Unique) {
+      val repeated =
+        if (n <= Keys.Few) Keys.findRepeated(keys, 0, n)
+        else {
+          val table = new Array[Int](Keys.tableSize(n))
+          Keys.fill(keys, 0, n, table, table.length)
+        }
+      if (repeated != Keys.Unique) {
         // Find the repeated keys, which are next to each other when sorted
         val order = Keys.sort(keys, 0, n)
         val isRepeated = new Array[Boolean](n)
