@@ -10,7 +10,7 @@ A YAML 1.2 parser and writer for Scala 3, on JVM, JS and Native. It has no depen
 This project started as a fork of the [faster version](https://github.com/plokhotnyuk/scala-yaml) of [scala-yaml](https://github.com/VirtusLab/scala-yaml). VirtusLab wrote scala-yaml, and Andriy Plokhotnyuk made it faster. The API is new and not compatible with scala-yaml.
 
 ```scala
-mvn"eu.neverblink.yaml::neverblink-yaml::<version>"
+mvn"eu.neverblink.yaml::neverblink-yaml::0.1.0"
 ```
 
 ## Read
@@ -100,5 +100,7 @@ writer.flush()
 ```
 
 The test with PyYAML is skipped if Python or PyYAML is missing.
+
+To release a version, publish a GitHub release with a new tag, such as `v0.1.0`. The release workflow runs the tests and publishes the library to Maven Central.
 
 `yaml/test/yaml-test-suite` is the `data` branch of the test suite at commit `6ad3d2c`, without its indexes by name and tag. It has its own license, in the same folder.
