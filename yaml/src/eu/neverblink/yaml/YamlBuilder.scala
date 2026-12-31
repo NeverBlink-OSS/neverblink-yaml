@@ -4,7 +4,7 @@ package eu.neverblink.yaml
 final class YamlBuilder extends YamlSink {
   import YamlBuilder.Open
 
-  // The open collections, and used ones after them that are kept for the next collections
+  // Frames below `depth` hold open collections. The remaining frames can be reused.
   private var frames = new Array[Open](8)
   private var depth = 0
   private var root: Yaml = null

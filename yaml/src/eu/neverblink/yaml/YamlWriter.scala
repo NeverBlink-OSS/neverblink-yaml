@@ -304,8 +304,8 @@ final class YamlWriter private (out: Writer, bufferSize: Int, maxBuffer: Int) ex
 
 object YamlWriter {
 
-  /** Returns the text of the events that `emit` sends to the writer. This needs less memory than a
-    * writer with a `StringWriter`.
+  /** Returns the text of the events that `emit` sends to the writer. On the JVM, this allocates
+    * less than writing to a `StringWriter`.
     */
   def text(emit: YamlSink => Unit): String = {
     val out = new Parts
@@ -316,9 +316,7 @@ object YamlWriter {
     out.toString
   }
 
-  /** Keeps the text as a list of strings, and joins them at the end. Unlike a `StringWriter`, it
-    * never copies the text to a larger array.
-    */
+  /** Collects the text in parts, and joins them at the end. A single part is returned as it is. */
   private final class Parts extends Writer {
     private var first: String = null
     private var parts: java.util.StringJoiner = null
